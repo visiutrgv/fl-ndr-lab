@@ -1,6 +1,6 @@
 # Experiment protocol (draft)
 
-- **Status:** draft for team review. Items marked **DECIDE** must be fixed before research data is collected. After that, changes are logged at the bottom with a date and reason
+- **Status:** **locked Oct 24, 2026.** Every decision in section 4 uses its proposed default. Changes from here on go in the change log with a date and reason, and never after looking at test results
 - **Source documents:** the approved proposal ("Benefits and Risks of Benign Behavior Transfer in Federated Network Detection") and `NDR_Lab_Architecture_Draft.md` (Sept 24, 2026)
 - **Rule:** nothing here may be changed after looking at test results
 
@@ -29,25 +29,25 @@ Each condition needs its own benign service type: backup, file sync, and a third
 
 ## 4. Decisions to lock
 
-| Item | Proposed default | Status |
+| Item | Locked value | Status |
 |---|---|---|
-| Alert unit | 5 minute host window (pilot uses 60 s) | **DECIDE** |
-| Recall target | 0.90 episode recall | **DECIDE** |
-| Recall loss tolerance | 0.05 absolute vs local only | **DECIDE** |
-| Qualifying alert window | Decision time no later than episode end + 1 window | **DECIDE** |
-| Label budget set for H6 | 0, 5, 10, 20 independent sessions | **DECIDE** |
-| Candidate detector | IsolationForest, 200 trees, cutoff at the 0.90 warm up quantile, frozen | **DECIDE** |
-| Benign sample rate for classifier training | 0.2 of quiet benign windows, same seed rule for every method | **DECIDE** |
-| Feature scaling | Fixed log transforms, then a per org scaler fit on that org's training rows | **DECIDE** |
-| Feature list | The 13 columns in `flndr.features.FEATURE_COLUMNS` | **DECIDE** after the pilot |
-| Time compression | 1 simulated day = 2 real hours | **DECIDE** |
-| Phase lengths (simulated days) | warm up 1, train 3, validation 1, adaptation 1, test 2 | **DECIDE** |
-| Embargo | 1 window after each boundary | **DECIDE** |
-| Aggregation weights | Local training rows | **DECIDE** |
-| Training budget | FedAvg rounds × local epochs = local only epochs. FedRep: 5 head epochs + 1 encoder epoch per round | **DECIDE** |
-| Model | MLP, input → 64 → 32 → 1, Adam, class weighted BCE | **DECIDE** |
-| Seeds | 3 deployment seeds × 3 model seeds | **DECIDE** |
-| Empirical map axes | Peer coverage 0/1/2 peers, attack case distinct/overlapping/matched, workload difference low/high | **DECIDE** |
+| Alert unit | 5 minute host window (pilot uses 60 s) | Locked |
+| Recall target | 0.90 episode recall | Locked |
+| Recall loss tolerance | 0.05 absolute vs local only | Locked |
+| Qualifying alert window | Decision time no later than episode end + 1 window | Locked |
+| Label budget set for H6 | 0, 5, 10, 20 independent sessions | Locked |
+| Candidate detector | IsolationForest, 200 trees, cutoff at the 0.90 warm up quantile, frozen | Locked |
+| Benign sample rate for classifier training | 0.2 of quiet benign windows, same seed rule for every method | Locked |
+| Feature scaling | Fixed log transforms, then a per org scaler fit on that org's training rows | Locked |
+| Feature list | The 13 columns in `flndr.features.FEATURE_COLUMNS` | Locked |
+| Time compression | 1 simulated day = 2 real hours | Locked |
+| Phase lengths (simulated days) | warm up 1, train 3, validation 1, adaptation 1, test 2 | Locked |
+| Embargo | 1 window after each boundary | Locked |
+| Aggregation weights | Local training rows | Locked |
+| Training budget | FedAvg rounds × local epochs = local only epochs. FedRep: 5 head epochs + 1 encoder epoch per round | Locked |
+| Model | MLP, input → 64 → 32 → 1, Adam, class weighted BCE | Locked |
+| Seeds | 3 deployment seeds × 3 model seeds | Locked |
+| Empirical map axes | Peer coverage 0/1/2 peers, attack case distinct/overlapping/matched, workload difference low/high | Locked |
 
 ## 5. Data generation and budget
 
@@ -56,7 +56,8 @@ Each condition needs its own benign service type: backup, file sync, and a third
   - **Two variants per org:** "full" (the service runs throughout) and "late" (the service appears only in the test phase). For a given target, use its late variant and the peers' full variants
   - **Independent deployment seeds**
 - Budget: 2 variants × 3 seeds = 6 lab runs, all orgs in parallel. At 8 simulated days and 2 h per day, each run takes about 16 h, so about 100 h of generation in total
-- Attack episodes: the plan must yield **at least 30 independent episodes per org per attack case in the test phase**. Reason: 10 of 10 detected still gives a 95% Clopper Pearson lower bound near 0.69; 30 of 30 gives about 0.88
+- Layout (decided Oct 24): one VM, each organization on its own Docker network with its own capture, 3 hosts per organization. Shared storage and content services sit on every org network but never route between them
+- Attack episodes: **at least 30 independent episodes per org per attack case in the test phase, pooled over the 3 deployment seeds** (10 per seed). Reason: 10 of 10 detected still gives a 95% Clopper Pearson lower bound near 0.69; 30 of 30 gives about 0.88. The research profiles schedule 12 per attack case per host across train to test, which puts about 10 per case per org in each test phase
 - With time compression, "host day" means a simulated host day. State this in every table
 
 ## 6. Labels
@@ -105,3 +106,4 @@ All traffic is generated by lab scripts from synthetic files on isolated network
 ## Change log
 
 - 2026-10-24: first draft
+- 2026-10-24: all section 4 items locked at their defaults. One VM layout with per org networks and captures. Episode count pooled over deployment seeds

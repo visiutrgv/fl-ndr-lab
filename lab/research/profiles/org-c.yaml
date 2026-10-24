@@ -1,0 +1,78 @@
+# Organization C: downloads and web activity, light backup.
+# C is the primary transfer-test target: run C's "late" variant (backup appears only
+# in test) against A and B "full" (backup in training) to test whether peer knowledge
+# of backup helps C when backup first appears. Rotate the target by running A or B
+# late against the others full.
+
+profile_id: org-c
+seed: 3003
+hosts: [org-c-h01, org-c-h02, org-c-h03]
+duration_s: 57600
+min_transfer_gap_s: 20
+
+workloads:
+  - name: web_heavy
+    kind: web
+    label: benign
+    every_s: 60
+    jitter_s: 20
+    paths: [files/a.bin, files/b.bin, files/c.bin, files/d.bin, files/e.bin, files/f.bin, files/g.bin, files/h.bin, files/i.bin, files/j.bin]
+
+  - name: backup_bulk
+    kind: backup
+    label: benign
+    account: backup
+    # Default (full) variant: backup runs all day. Late variant: test only.
+    late_window_s: [43200, 57600]
+    every_s: 1500
+    jitter_s: 200
+    files: {count: [15, 30], size: [200000, 2500000]}
+    bwlimit: 2M
+    transfers: 4
+
+  - name: media_sync
+    kind: backup
+    label: benign
+    account: backup
+    window_s: [43200, 57600]
+    every_s: 1500
+    jitter_s: 240
+    files: {count: [8, 16], size: [3000000, 8000000]}
+    bwlimit: 4M
+    transfers: 6
+
+  - name: exfil_distinct
+    kind: exfil
+    label: malicious
+    attack_case: distinct
+    account: drop
+    count: 12
+    window_s: [7200, 57600]
+    files: {count: [40, 80], size: [500000, 3000000]}
+    bwlimit: "0"
+    transfers: 8
+
+  - name: exfil_overlapping
+    kind: exfil
+    label: malicious
+    attack_case: overlapping
+    account: drop
+    count: 12
+    window_s: [7200, 57600]
+    files: {count: [15, 30], size: [200000, 2500000]}
+    bwlimit: 2M
+    transfers: 4
+
+  - name: exfil_matched
+    kind: exfil
+    label: malicious
+    attack_case: matched
+    account: drop
+    count: 12
+    window_s: [7200, 57600]
+    files: {count: [15, 30], size: [200000, 2500000]}
+    bwlimit: 2M
+    transfers: 4
+
+content:
+  sizes: {}

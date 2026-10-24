@@ -80,6 +80,9 @@ def make_plan(profile: dict) -> dict:
             raise ValueError(f"workload {wl['name']}: malicious workloads need attack_case")
 
         start_s, end_s = wl.get("window_s", [0, duration])
+        if profile.get("variant") == "late" and "late_window_s" in wl:
+            # "late" variant: this workload only appears in the given (test) window
+            start_s, end_s = wl["late_window_s"]
         if "every_s" in wl:
             times, t = [], start_s + float(wl.get("offset_s", 0))
             while t < end_s:
@@ -132,6 +135,7 @@ def make_plan(profile: dict) -> dict:
 
     return {
         "plan_id": profile["profile_id"],
+        "variant": profile.get("variant", "full"),
         "profile_sha256": hashlib.sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest(),
         "seed": profile["seed"],
         "org_id": org_id,
@@ -144,20 +148,44 @@ def make_plan(profile: dict) -> dict:
     }
 
 
+def make_org_plans(profile: dict, variant: str) -> dict[str, dict]:
+    """One plan per host of an organization profile (``hosts: [...]``).
+
+    Each host gets its own seed, so hosts in one org run the same workloads on
+    different schedules and file sizes. ``variant`` is ``full`` or ``late``.
+    """
+    if variant not in {"full", "late"}:
+        raise ValueError("variant must be full or late")
+    plans = {}
+    for i, host in enumerate(profile["hosts"]):
+        p = {k: v for k, v in profile.items() if k != "hosts"}
+        p.update(host_id=host, variant=variant, seed=int(profile["seed"]) * 100 + i,
+                 org_id=profile.get("org_id", profile["profile_id"]),
+                 profile_id=f"{profile['profile_id']}-{variant}-{host.split('-')[-1]}")
+        plans[host] = make_plan(p)
+    return plans
+
+
 # ---------------------------------------------------------------------------
 # content for the web service
 # ---------------------------------------------------------------------------
 
-def write_content(plan: dict, out: Path) -> None:
-    """Write the files referenced by web sessions. Sizes come from plan['content']."""
+def write_content(plan: dict, out: Path, content_seed: int | None = None) -> None:
+    """Write the files referenced by web sessions. Sizes come from plan['content'].
+
+    With ``content_seed``, each file's size and bytes depend only on its path and
+    the seed, so several plans can share one content folder without overwriting
+    each other with different files.
+    """
     out.mkdir(parents=True, exist_ok=True)
     rng = random.Random(plan["seed"] + 1)
     sizes = plan.get("content", {}).get("sizes", {})
     for path in sorted({s["path"] for s in plan["sessions"] if s["kind"] == "web"}):
         target = out / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        size = int(sizes.get(path, rng.randint(20_000, 2_000_000)))
-        target.write_bytes(rng.randbytes(size))
+        r = random.Random(f"{content_seed}:{path}") if content_seed is not None else rng
+        size = int(sizes.get(path, r.randint(20_000, 2_000_000)))
+        target.write_bytes(r.randbytes(size))
 
 
 # ---------------------------------------------------------------------------
@@ -348,9 +376,14 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("plan", help="expand a workload profile into a schedule")
     p.add_argument("profile", type=Path)
     p.add_argument("--out", type=Path, required=True)
-    c = sub.add_parser("content", help="write web service content for a plan")
-    c.add_argument("--plan", type=Path, required=True)
+    po = sub.add_parser("plan-org", help="expand an organization profile into one plan per host")
+    po.add_argument("profile", type=Path)
+    po.add_argument("--variant", choices=["full", "late"], required=True)
+    po.add_argument("--out-root", type=Path, required=True, help="writes <out-root>/<host>/plan.yaml")
+    c = sub.add_parser("content", help="write web service content for one or more plans")
+    c.add_argument("--plan", type=Path, required=True, action="append")
     c.add_argument("--out", type=Path, required=True)
+    c.add_argument("--seed", type=int, default=None, help="shared content seed (multi org runs)")
     r = sub.add_parser("run", help="execute a plan (inside the client container)")
     r.add_argument("plan", type=Path)
     r.add_argument("--out", type=Path, required=True)
@@ -363,8 +396,18 @@ def main(argv: list[str] | None = None) -> int:
         n = len(plan["sessions"])
         mal = sum(s["intended_label"] == "malicious" for s in plan["sessions"])
         print(f"{n} sessions, {mal} malicious, written to {a.out}")
+    elif a.cmd == "plan-org":
+        plans = make_org_plans(yaml.safe_load(a.profile.read_text()), a.variant)
+        for host, plan in plans.items():
+            d = a.out_root / host
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "plan.yaml").write_text(yaml.safe_dump(plan, sort_keys=False))
+            n = len(plan["sessions"])
+            mal = sum(s["intended_label"] == "malicious" for s in plan["sessions"])
+            print(f"{host}: {n} sessions, {mal} malicious, written to {d / 'plan.yaml'}")
     elif a.cmd == "content":
-        write_content(yaml.safe_load(a.plan.read_text()), a.out)
+        for plan_path in a.plan:
+            write_content(yaml.safe_load(plan_path.read_text()), a.out, a.seed)
     else:
         Runner(yaml.safe_load(a.plan.read_text()), a.out, dry_run=a.dry_run).run()
     return 0

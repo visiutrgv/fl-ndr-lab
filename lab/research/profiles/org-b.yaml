@@ -1,0 +1,86 @@
+# Organization B: frequent small file synchronization, plus backup and web.
+# B knows both sync and backup in training, so it is a peer for the backup transfer
+# test. Its signature is many small incremental syncs, a different shape from A.
+
+profile_id: org-b
+seed: 2002
+hosts: [org-b-h01, org-b-h02, org-b-h03]
+duration_s: 57600
+min_transfer_gap_s: 20
+
+workloads:
+  - name: file_sync
+    kind: sync
+    label: benign
+    account: backup
+    sync_pool: dept-share
+    every_s: 300
+    jitter_s: 60
+    files: {count: [3, 8], size: [50000, 600000]}
+    bwlimit: 1M
+    transfers: 4
+
+  - name: backup_bulk
+    kind: backup
+    label: benign
+    account: backup
+    late_window_s: [43200, 57600]
+    every_s: 1800
+    jitter_s: 240
+    files: {count: [15, 30], size: [200000, 2500000]}
+    bwlimit: 2M
+    transfers: 4
+
+  - name: web_background
+    kind: web
+    label: benign
+    every_s: 120
+    jitter_s: 40
+    paths: [files/a.bin, files/b.bin, files/c.bin, files/d.bin, files/e.bin, files/f.bin, files/g.bin, files/h.bin]
+
+  - name: media_sync
+    kind: backup
+    label: benign
+    account: backup
+    window_s: [43200, 57600]
+    every_s: 1500
+    jitter_s: 240
+    files: {count: [8, 16], size: [3000000, 8000000]}
+    bwlimit: 4M
+    transfers: 6
+
+  - name: exfil_distinct
+    kind: exfil
+    label: malicious
+    attack_case: distinct
+    account: drop
+    count: 12
+    window_s: [7200, 57600]
+    files: {count: [40, 80], size: [500000, 3000000]}
+    bwlimit: "0"
+    transfers: 8
+
+  - name: exfil_overlapping
+    kind: exfil
+    label: malicious
+    attack_case: overlapping
+    account: drop
+    count: 12
+    window_s: [7200, 57600]
+    files: {count: [3, 8], size: [50000, 600000]}   # same shape as B's sync
+    bwlimit: 1M
+    transfers: 4
+
+  - name: exfil_matched
+    kind: exfil
+    label: malicious
+    attack_case: matched
+    account: drop
+    count: 12
+    window_s: [7200, 57600]
+    files: {count: [3, 8], size: [50000, 600000]}
+    bwlimit: 1M
+    transfers: 4
+
+content:
+  sizes: {}

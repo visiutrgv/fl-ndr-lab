@@ -1,0 +1,32 @@
+# Research analysis config. Locked values from docs/protocol.md.
+# Offsets are seconds from each org's run start. 1 simulated day = 7200 s (2 h).
+window_s: 300              # 5 minute host window (locked)
+phases:
+  warmup: [0, 7200]        # 1 day
+  train: [7200, 28800]     # 3 days
+  validation: [28800, 36000]  # 1 day
+  adaptation: [36000, 43200]  # 1 day (limited local feedback labels only)
+  test: [43200, 57600]     # 2 days
+embargo_s: 300             # 1 window
+recall_target: 0.90
+benign_sample_rate: 0.2
+zeek_logging_delay_s: 0    # set from a measured value after the first research run
+verify:
+  pad_s: 5
+  min_byte_fraction: 0.95
+  max_missed_fraction: 0.01
+detector:
+  n_estimators: 200
+  warmup_quantile: 0.9
+  seed: 0
+fed:
+  rounds: 30
+  fedavg_local_epochs: 1
+  fedrep_head_epochs: 5
+  fedrep_encoder_epochs: 1
+  lr: 0.001
+  batch_size: 64
+  seed: 0
+model: torch              # research runs use the PyTorch MLP; install with '.[torch]'
+hidden: [64, 32]
+methods: [local, fedavg, fedrep]

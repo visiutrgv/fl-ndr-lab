@@ -1,0 +1,89 @@
+# Organization A: bulk backups and daytime web activity.
+# The backup service is A's signature workload. In the transfer test, A is a peer
+# that knows backup; C is the target that does not (see org-c.yaml).
+#
+# One profile, three hosts. make_org_plans gives each host its own seed, so the
+# three run the same workloads on different schedules and file sizes.
+#
+# Timeline (8 simulated days, 1 day = 7200 s at the locked 2 h/day compression):
+#   warmup     0 to 7200       benign only
+#   train      7200 to 28800
+#   validation 28800 to 36000
+#   adaptation 36000 to 43200
+#   test       43200 to 57600
+# Attacks run from train onward, never in warm-up.
+
+profile_id: org-a
+seed: 1001
+hosts: [org-a-h01, org-a-h02, org-a-h03]
+duration_s: 57600
+min_transfer_gap_s: 20
+
+workloads:
+  - name: backup_bulk
+    kind: backup
+    label: benign
+    account: backup
+    # In the "late" variant this whole workload moves to late_window_s (test only)
+    late_window_s: [43200, 57600]
+    every_s: 1200
+    jitter_s: 180
+    files: {count: [15, 30], size: [200000, 2500000]}
+    bwlimit: 2M
+    transfers: 4
+
+  - name: web_background
+    kind: web
+    label: benign
+    every_s: 90
+    jitter_s: 30
+    paths: [files/a.bin, files/b.bin, files/c.bin, files/d.bin, files/e.bin, files/f.bin, files/g.bin, files/h.bin]
+
+  # Media sync is held out of training for every org: it only ever runs in test.
+  # This is the "unseen in the federation" condition.
+  - name: media_sync
+    kind: backup
+    label: benign
+    account: backup
+    window_s: [43200, 57600]
+    every_s: 1500
+    jitter_s: 240
+    files: {count: [8, 16], size: [3000000, 8000000]}
+    bwlimit: 4M
+    transfers: 6
+
+  - name: exfil_distinct
+    kind: exfil
+    label: malicious
+    attack_case: distinct
+    account: drop
+    count: 12
+    window_s: [7200, 57600]
+    files: {count: [40, 80], size: [500000, 3000000]}
+    bwlimit: "0"
+    transfers: 8
+
+  - name: exfil_overlapping
+    kind: exfil
+    label: malicious
+    attack_case: overlapping
+    account: drop
+    count: 12
+    window_s: [7200, 57600]
+    files: {count: [15, 30], size: [200000, 2500000]}   # same shape as backup
+    bwlimit: 2M                                           # same rate as backup
+    transfers: 4
+
+  - name: exfil_matched
+    kind: exfil
+    label: malicious
+    attack_case: matched
+    account: drop
+    count: 12
+    window_s: [7200, 57600]
+    files: {count: [15, 30], size: [200000, 2500000]}
+    bwlimit: 2M
+    transfers: 4
+
+content:
+  sizes: {}

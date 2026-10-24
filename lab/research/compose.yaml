@@ -1,0 +1,91 @@
+# Three organization research stack on one VM.
+#
+# Each organization has its own Docker network and its own capture, so the three
+# produce independent packet traces. Orgs never route to each other: a client on
+# orgneta can only reach the storage/web addresses on orgneta. The storage and web
+# services are multi-homed onto all three networks, which lets each org reach them
+# without creating a path between orgs (Docker bridges do not forward to each other).
+#
+# Federation is still simulated on one host; the protocol says so. What this buys is
+# three genuinely separate captures and feature tables, which is what the experiment
+# needs.
+#
+# Run folders, per org and host:
+#   runs/<RUN_ID>/<org>/captures/<org>.pcap
+#   runs/<RUN_ID>/<org>/storage/            (shared server, one folder per run)
+#   runs/<RUN_ID>/<org>/<host>/manifest.jsonl, logs/, run.json
+#
+# RUN_ID is required (set per variant+seed, e.g. full-s1). See docs/research-runbook.md.
+
+name: flndr-research
+
+x-require-run-id: ${RUN_ID:?set RUN_ID, for example full-s1}
+
+networks:
+  orgneta:
+    driver: bridge
+    driver_opts: {com.docker.network.bridge.name: br-orga}
+    ipam: {config: [{subnet: 172.31.0.0/24}]}
+  orgnetb:
+    driver: bridge
+    driver_opts: {com.docker.network.bridge.name: br-orgb}
+    ipam: {config: [{subnet: 172.32.0.0/24}]}
+  orgnetc:
+    driver: bridge
+    driver_opts: {com.docker.network.bridge.name: br-orgc}
+    ipam: {config: [{subnet: 172.33.0.0/24}]}
+
+services:
+  storage:
+    image: rclone/rclone:${RCLONE_TAG:-1.70.3}
+    command: [serve, webdav, /data, --addr=:8443, --cert=/certs/storage.crt,
+              --key=/certs/storage.key, --htpasswd=/certs/htpasswd, --log-level=INFO]
+    volumes:
+      - ./certs:/certs:ro
+      - type: bind
+        source: ${RUNS_DIR:-../../runs}/${RUN_ID}/storage
+        target: /data
+    networks:
+      orgneta: {ipv4_address: 172.31.0.10}
+      orgnetb: {ipv4_address: 172.32.0.10}
+      orgnetc: {ipv4_address: 172.33.0.10}
+
+  web:
+    image: rclone/rclone:${RCLONE_TAG:-1.70.3}
+    command: [serve, http, /content, --addr=:8443, --cert=/certs/web.crt,
+              --key=/certs/web.key, --read-only]
+    volumes:
+      - ./certs:/certs:ro
+      - type: bind
+        source: ${RUNS_DIR:-../../runs}/${RUN_ID}/content
+        target: /content
+        read_only: true
+    networks:
+      orgneta: {ipv4_address: 172.31.0.11}
+      orgnetb: {ipv4_address: 172.32.0.11}
+      orgnetc: {ipv4_address: 172.33.0.11}
+
+  # One capture per org bridge. 128 MB buffer, same as the pilot fix.
+  capture-a:
+    build: {context: ../pilot/client, dockerfile: Dockerfile.capture}
+    network_mode: host
+    cap_add: [NET_ADMIN, NET_RAW]
+    command: [tcpdump, -i, br-orga, -n, -s, "0", -B, "131072", -U, -w, /captures/org-a.pcap]
+    volumes: [{type: bind, source: "${RUNS_DIR:-../../runs}/${RUN_ID}/org-a/captures", target: /captures}]
+  capture-b:
+    build: {context: ../pilot/client, dockerfile: Dockerfile.capture}
+    network_mode: host
+    cap_add: [NET_ADMIN, NET_RAW]
+    command: [tcpdump, -i, br-orgb, -n, -s, "0", -B, "131072", -U, -w, /captures/org-b.pcap]
+    volumes: [{type: bind, source: "${RUNS_DIR:-../../runs}/${RUN_ID}/org-b/captures", target: /captures}]
+  capture-c:
+    build: {context: ../pilot/client, dockerfile: Dockerfile.capture}
+    network_mode: host
+    cap_add: [NET_ADMIN, NET_RAW]
+    command: [tcpdump, -i, br-orgc, -n, -s, "0", -B, "131072", -U, -w, /captures/org-c.pcap]
+    volumes: [{type: bind, source: "${RUNS_DIR:-../../runs}/${RUN_ID}/org-c/captures", target: /captures}]
+
+# Clients are not long running services; they are started one per host with
+# `docker compose run`, which is what run-research.sh does. Defining them here would
+# need 9 near identical blocks, so the script passes the network, IP, host id and
+# plan path per invocation instead. See docs/research-runbook.md.

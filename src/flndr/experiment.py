@@ -26,7 +26,7 @@ from .fed.reference import ClientData, FedConfig, train_fedavg, train_fedrep, tr
 from .manifest import SessionRecord
 from .metrics import grade
 from .splits import PhasePlan, assign_phases, check_no_leakage
-from .thresholds import select_threshold
+from .thresholds import ThresholdResult, select_threshold
 from .verify import VerifyConfig, verify
 from .zeek import normalize_conn
 
@@ -144,7 +144,14 @@ def run(orgs: list[OrgInput], cfg: ExperimentConfig) -> pd.DataFrame:
 
             vm, vw = _phase_windows(st, "validation")
             vlab = vw["label"].isin(["benign", "malicious"]).to_numpy()
-            thr = select_threshold(vw[vlab], scores[vm][vlab], cfg.recall_target)
+            has_val_episodes = (vw[vlab]["episode_ids"].fillna("") != "").any()
+            if has_val_episodes:
+                thr = select_threshold(vw[vlab], scores[vm][vlab], cfg.recall_target)
+            else:
+                # No validation episodes for this org: no recall based threshold is
+                # possible. Record it as infeasible and set a threshold that never
+                # alerts, so the org is still graded and counted, not dropped.
+                thr = ThresholdResult(float("inf"), False, cfg.recall_target, float("nan"), 0, 0)
 
             tm, tw = _phase_windows(st, "test")
             test_eps = st.episodes[st.episodes["episode_id"].isin(
