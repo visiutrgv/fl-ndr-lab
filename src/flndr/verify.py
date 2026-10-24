@@ -39,7 +39,10 @@ TRANSFER_KINDS = {"backup", "sync", "exfil"}
 class VerifyConfig:
     pad_s: float = 5.0              # time slack around a session when joining flows
     min_byte_fraction: float = 0.95  # flow bytes must reach this share of the payload
-    allow_missed_bytes: bool = False  # Zeek missed_bytes > 0 means capture loss
+    # Zeek missed_bytes are gaps in the capture. Byte counts stay correct (Zeek takes
+    # them from TCP sequence numbers), so a small gap is recorded as a warning, not
+    # an exclusion. Above this share of the session's bytes, the session is uncertain.
+    max_missed_fraction: float = 0.01
 
 
 def _sha256(path: Path) -> str | None:
@@ -82,12 +85,16 @@ def join_flows(records: list[SessionRecord], conn: pd.DataFrame, cfg: VerifyConf
     """Attach each conn.log row to at most one session.
 
     A flow matches a session when client IP, server IP and server port agree and the
-    flow starts inside [start - pad, end + pad]. A flow matching two sessions is
-    marked ambiguous and both sessions become uncertain.
+    flow starts inside [start - pad, end + pad]. When the padding makes a flow match
+    two sessions (back to back transfers), the flow goes to the one session whose
+    actual [start, end] contains it. Only a flow inside two sessions' actual
+    intervals, or inside neither, is marked ambiguous, and those sessions become
+    uncertain.
     """
     conn = conn.copy()
     conn["session_id"] = None
     conn["ambiguous"] = False
+    by_id = {r.session_id: r for r in records}
     matches: dict[int, list[str]] = {}
     for r in records:
         if not (r.client_ip and r.server_ip and r.server_port):
@@ -102,6 +109,11 @@ def join_flows(records: list[SessionRecord], conn: pd.DataFrame, cfg: VerifyConf
         for idx in conn.index[m]:
             matches.setdefault(idx, []).append(r.session_id)
     for idx, sids in matches.items():
+        if len(sids) > 1:
+            ts = conn.at[idx, "ts"]
+            inside = [s for s in sids if by_id[s].start_ts <= ts <= by_id[s].end_ts]
+            if len(inside) == 1:
+                sids = inside
         if len(sids) == 1:
             conn.at[idx, "session_id"] = sids[0]
         else:
@@ -129,14 +141,19 @@ def verify(
     for r in records:
         mine = flows[(flows["session_id"] == r.session_id) & ~flows["ambiguous"]]
         reasons: list[str] = []
+        warnings: list[str] = []
         out_b = float(mine["orig_bytes"].fillna(0).sum())
         in_b = float(mine["resp_bytes"].fillna(0).sum())
+        missed = float(mine["missed_bytes"].fillna(0).sum())
         has_traffic = len(mine) > 0 and (out_b + in_b) > 0
 
         if r.session_id in ambiguous_sids:
             reasons.append("ambiguous_join")
-        if not cfg.allow_missed_bytes and (mine["missed_bytes"].fillna(0) > 0).any():
-            reasons.append("capture_loss")
+        if missed > 0:
+            if missed <= cfg.max_missed_fraction * max(out_b + in_b, 1.0):
+                warnings.append("capture_loss_minor")
+            else:
+                reasons.append("capture_loss")
 
         if r.runner_status != "completed":
             status = "attempted" if (r.intended_label == "malicious" and has_traffic) else "failed"
@@ -163,7 +180,8 @@ def verify(
             "kind": r.kind, "workload": r.workload, "intended_label": r.intended_label,
             "attack_case": r.attack_case, "episode_id": r.episode_id,
             "start_ts": r.start_ts, "end_ts": r.end_ts,
-            "status": status, "reasons": ",".join(reasons),
+            "status": status, "reasons": ",".join(reasons), "warnings": ",".join(warnings),
+            "missed_bytes": missed,
             "observed_label": r.intended_label if status == "verified" else None,
             "flow_count": len(mine), "flow_out_bytes": out_b, "flow_in_bytes": in_b,
             "bytes_expected": r.bytes_expected,

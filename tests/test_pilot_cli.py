@@ -37,3 +37,5 @@ def test_pilot_report(tmp_path):
     trace = (rd / "report/trace.md").read_text()
     assert "malicious window" in trace and "benign window" in trace
     assert "files matched by SHA-256" in trace
+    assert "kind `exfil`" in trace and "kind `backup`" in trace
+    assert "3 of 3 files matched" in trace

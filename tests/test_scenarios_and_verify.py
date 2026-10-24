@@ -119,3 +119,24 @@ def test_synthetic_org_mostly_verifies(tmp_path):
     ledger, _ = verify(recs, normalize_conn(conn), tmp_path)
     share = (ledger["status"] == "verified").mean()
     assert share > 0.9, ledger["reasons"].value_counts()
+
+
+def test_back_to_back_sessions_resolve_by_actual_interval(tmp_path):
+    # pilot-001 case: an exfiltration started 2 s after a backup ended. Padding makes
+    # its flows match both sessions; the actual intervals don't overlap.
+    a = _one(sid="s1", start_ts=100.0, end_ts=110.0)
+    b = _one(sid="s2", start_ts=112.0, end_ts=120.0, remote_path="backup-root/h1/s2")
+    _storage(tmp_path, rel="backup-root/h1/s2/a.bin")
+    flows = pd.DataFrame([_flow(ts=101, uid="Ca"), _flow(ts=113, uid="Cb")])
+    ledger, out = verify([a, b], normalize_conn(flows), _storage(tmp_path), cfg=VerifyConfig(pad_s=5))
+    assert list(ledger["status"]) == ["verified", "verified"]
+    assert dict(zip(out["uid"], out["session_id"])) == {"Ca": "s1", "Cb": "s2"}
+
+
+def test_small_capture_gap_is_a_warning_large_gap_excludes(tmp_path):
+    small = _flow(missed_bytes=5)        # 5 of 1600 bytes, under 1%
+    led, _ = verify([_one()], normalize_conn(pd.DataFrame([small])), _storage(tmp_path))
+    assert led.loc[0, "status"] == "verified" and led.loc[0, "warnings"] == "capture_loss_minor"
+    big = _flow(missed_bytes=400)
+    led, _ = verify([_one()], normalize_conn(pd.DataFrame([big])), _storage(tmp_path))
+    assert led.loc[0, "status"] == "uncertain" and "capture_loss" in led.loc[0, "reasons"]

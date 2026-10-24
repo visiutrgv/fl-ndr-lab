@@ -13,6 +13,7 @@ zeek_logging_delay_s: 0   # replace with the value measured in the pilot
 verify:
   pad_s: 5
   min_byte_fraction: 0.95
+  max_missed_fraction: 0.01   # capture gaps up to 1% of a session's bytes are a warning
 detector:
   n_estimators: 200
   warmup_quantile: 0.9

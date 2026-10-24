@@ -54,13 +54,18 @@ def _trace(st, records, conn) -> str:
     """Follow one malicious and one benign window back to every evidence source."""
     out = ["# Evidence trace", ""]
     by_id = {r.session_id: r for r in records}
-    for label in ["malicious", "benign"]:
+    # Show the session that makes the window interesting: an exfiltration for a
+    # malicious window, a backup for a benign one (both have server side evidence)
+    for label, kind in [("malicious", "exfil"), ("benign", "backup")]:
+        def pick(ids: str):
+            return next((sid for sid in ids.split(",") if sid in by_id and by_id[sid].kind == kind), None)
         cand = st.windows[(st.windows["label"] == label) & (st.windows["session_ids"] != "")]
+        cand = cand.assign(sid=cand["session_ids"].map(pick)).dropna(subset=["sid"])
         if cand.empty:
-            out.append(f"No {label} window with sessions found.\n")
+            out.append(f"No {label} window with a {kind} session found.\n")
             continue
         w = cand.iloc[len(cand) // 2]
-        sid = w["session_ids"].split(",")[0]
+        sid = w["sid"]
         r = by_id[sid]
         led = st.ledger.set_index("session_id").loc[sid]
         uids = conn.loc[(conn["id.orig_h"] == r.client_ip) & (conn["id.resp_h"] == r.server_ip)
@@ -72,10 +77,11 @@ def _trace(st, records, conn) -> str:
             f"- manifest session: `{sid}` kind `{r.kind}`, intended `{r.intended_label}`, "
             f"episode `{r.episode_id}`",
             f"- client evidence: runner `{r.runner_status}`, exit {r.exit_code}, log `{getattr(r, 'client_log', None)}`",
-            f"- server evidence: {led.get('files_matched', 'n/a')} of {led.get('files_checked', 'n/a')} files matched by SHA-256",
+            f"- server evidence: {int(led['files_matched'])} of {int(led['files_checked'])} files matched by SHA-256",
             f"- network evidence: Zeek uids {', '.join(uids.astype(str).tolist()[:6])}; "
             f"flow out bytes {led['flow_out_bytes']:.0f} vs payload {r.bytes_expected}",
-            f"- verifier: status `{led['status']}` {led['reasons'] or ''}",
+            f"- verifier: status `{led['status']}`, reasons `{led['reasons'] or 'none'}`, "
+            f"warnings `{led.get('warnings') or 'none'}`",
             "",
         ]
     return "\n".join(out)
@@ -109,6 +115,15 @@ def main(argv=None) -> int:
     pd.set_option("display.width", 200)
     print("Sessions by status:\n", summarize(st.ledger).to_string(index=False), "\n")
     print("Windows by phase and label:\n", phase_report(st.windows).to_string(index=False), "\n")
+    excluded = st.ledger[st.ledger["status"] != "verified"]
+    if len(excluded):
+        print("Excluded sessions:\n", excluded[["session_id", "kind", "status", "reasons"]]
+              .to_string(index=False), "\n")
+    warned = (st.ledger[st.ledger["warnings"].fillna("") != ""]
+              if "warnings" in st.ledger else st.ledger.iloc[0:0])
+    if len(warned):
+        print("Verified with warnings:\n", warned[["session_id", "kind", "warnings", "missed_bytes"]]
+              .to_string(index=False), "\n")
     print("Preparation:", st.reports, "\n")
     print(res[["method", "threshold_feasible", "val_episodes", "episodes", "episode_recall",
                "candidate_recall", "false_alerts_per_host_day", "precision",

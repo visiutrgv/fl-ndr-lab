@@ -75,6 +75,7 @@ docker compose down
 - `up -d storage web capture` starts the WebDAV server, the content server and the capture in the background. `ps` should show all three running before you continue. If `capture` exited, run `docker compose logs capture`: usually `br-lab` did not exist yet, so run `up -d` again.
 - `run --rm client ...` starts the client once, in the foreground, and removes the container afterwards. The runner sleeps until each session's planned time, runs it, and appends one line to `runs/$RUN_ID/client/manifest.jsonl`.
 - `stop capture` sends SIGTERM. tcpdump flushes and closes the pcap cleanly. Stop it **after** the client finishes, or the last sessions have no packets and the verifier marks them `no_traffic`.
+- Check for capture drops before `down`: `docker compose logs capture | tail -n 3`. tcpdump prints `packets dropped by kernel` on exit; it should be `0`. pilot-001 (before the `-B` buffer was added) dropped enough to leave 0.4 MB of gaps in two exfiltration sessions.
 - Record the image digests for the run notes:
 
 ```bash

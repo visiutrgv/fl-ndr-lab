@@ -71,12 +71,14 @@ services:
   capture:
     # Shares the VM's network namespace so it can see the br-lab bridge.
     # tcpdump flushes and closes the pcap cleanly on SIGTERM (docker compose stop).
+    # -B 131072: 128 MB kernel capture buffer (in KiB). The default (about 2 MB) drops
+    # packets during unthrottled transfers on the bridge; pilot-001 lost 0.4 MB that way.
     build:
       context: ./client
       dockerfile: Dockerfile.capture
     network_mode: host
     cap_add: [NET_ADMIN, NET_RAW]
-    command: ["tcpdump", "-i", "br-lab", "-n", "-s", "0", "-U", "-w", "/captures/pilot.pcap"]
+    command: ["tcpdump", "-i", "br-lab", "-n", "-s", "0", "-B", "131072", "-U", "-w", "/captures/pilot.pcap"]
     volumes:
       - type: bind
         source: ${RUNS_DIR:-../../runs}/${RUN_ID}/captures

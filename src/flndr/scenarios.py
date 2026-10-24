@@ -138,6 +138,8 @@ def make_plan(profile: dict) -> dict:
         "host_id": host_id,
         "duration_s": duration,
         "content": profile.get("content", {}),
+        # Quiet time between two transfers, so their flows never interleave in the capture
+        "min_transfer_gap_s": float(profile.get("min_transfer_gap_s", 15)),
         "sessions": sessions,
     }
 
@@ -288,8 +290,14 @@ class Runner:
         }
         (self.out / "run.json").write_text(json.dumps(meta, indent=2))
 
-        for s in self.plan["sessions"]:
-            wait = t0 + s["planned_at_s"] - time.time()
+        gap = float(self.plan.get("min_transfer_gap_s", 15))
+        last_transfer_end = None
+        total = len(self.plan["sessions"])
+        for n, s in enumerate(self.plan["sessions"], 1):
+            due = t0 + s["planned_at_s"]
+            if s["kind"] in TRANSFER_KINDS and last_transfer_end is not None:
+                due = max(due, last_transfer_end + gap)
+            wait = due - time.time()
             if wait > 0 and not self.dry_run:
                 time.sleep(wait)
             rec = {
@@ -319,6 +327,12 @@ class Runner:
                 rec["runner_status"] = "runner_error"
                 rec["error"] = f"{type(exc).__name__}: {exc}"
             self._append(rec)
+            if s["kind"] in TRANSFER_KINDS:
+                last_transfer_end = rec["end_ts"]
+            if not self.dry_run:
+                elapsed = (time.time() - t0) / 60
+                print(f"[{elapsed:6.1f} min] {n:>4}/{total} {s['kind']:<6} {s['session_id']} "
+                      f"{rec['runner_status']} {rec['end_ts'] - rec['start_ts']:.1f}s", flush=True)
             if s["kind"] in TRANSFER_KINDS and s["kind"] != "sync":
                 shutil.rmtree(self.out / "files" / s["session_id"], ignore_errors=True)
 
