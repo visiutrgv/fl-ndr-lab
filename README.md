@@ -40,7 +40,7 @@ pytest
 
 Then follow `docs/pilot-runbook.md`.
 
-## Ground rules
+## Important info
 
 - No lab data in git: captures, manifests, storage, feature tables and models live under `runs/` (gitignored)
 - Labels come from `flndr.verify`, never from a detector
