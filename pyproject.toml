@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flndr"
+version = "0.1.0"
+description = "Benign behavior transfer in federated network detection: lab, labels, features, federation, evaluation"
+requires-python = ">=3.11"
+# Analysis side dependencies. The scenario runner inside the client container
+# only needs the standard library plus PyYAML, so the client image stays small.
+dependencies = [
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "pyarrow>=16",
+    "pydantic>=2.6",
+    "pyyaml>=6.0",
+    "scikit-learn>=1.5",
+]
+
+[project.optional-dependencies]
+torch = ["torch>=2.4"]
+fl = ["flwr>=1.22"]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

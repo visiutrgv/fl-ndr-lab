@@ -1,0 +1,32 @@
+# Milestone 1 analysis config. Offsets are seconds from the run start (run.json).
+# Matches lab/pilot/profiles/pilot-a.yaml: 2 hours, attacks only after 30 minutes.
+window_s: 60
+phases:
+  warmup: [0, 1800]
+  train: [1800, 4500]
+  validation: [4500, 5700]
+  test: [5700, 7200]
+embargo_s: 60
+recall_target: 0.9        # pilot placeholder; the research target is set in docs/protocol.md
+benign_sample_rate: 0.2
+zeek_logging_delay_s: 0   # replace with the value measured in the pilot
+verify:
+  pad_s: 5
+  min_byte_fraction: 0.95
+detector:
+  n_estimators: 200
+  warmup_quantile: 0.9
+  seed: 0
+# Pilot training rows are few (tens), so the pilot uses a larger step size and more
+# passes. Research runs choose these on validation data only, never on test.
+fed:
+  rounds: 50
+  fedavg_local_epochs: 1
+  fedrep_head_epochs: 5
+  fedrep_encoder_epochs: 1
+  lr: 0.01
+  batch_size: 64
+  seed: 0
+model: numpy              # switch to torch once PyTorch is installed on the analysis VM
+hidden: [64, 32]
+methods: [local]          # one organization in the pilot

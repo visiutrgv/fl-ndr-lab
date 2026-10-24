@@ -1,0 +1,12 @@
+# Lab outputs never go in git: captures, logs, manifests, feature tables, models
+runs/
+data/
+lab/pilot/certs/
+lab/pilot/secrets.env
+*.pcap
+*.pcapng
+*.parquet
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/

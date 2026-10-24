@@ -1,0 +1,46 @@
+# Milestone 1 pilot profile for organization A.
+# Goal: prove the path from a real transfer to a graded prediction. Not research data.
+#
+# Two hours of wall clock time:
+#   0 to 30 min   benign only (anomaly detector warm-up)
+#   30 to 120 min benign plus 16 distinct exfiltration episodes
+# Pilot features use 60 second windows so two hours give enough windows to train
+# and test on unseen sessions. The research runs use the window size in docs/protocol.md.
+
+profile_id: pilot-a
+seed: 20261026
+org_id: org-a
+host_id: org-a-h01
+duration_s: 7200
+
+workloads:
+  - name: backup_bulk
+    kind: backup
+    label: benign
+    account: backup
+    every_s: 300
+    jitter_s: 40
+    files: {count: [15, 30], size: [200000, 2000000]}
+    bwlimit: 2M          # about 2 MB/s, so a backup takes several seconds
+    transfers: 4
+
+  - name: web_background
+    kind: web
+    label: benign
+    every_s: 40
+    jitter_s: 15
+    paths: [files/a.bin, files/b.bin, files/c.bin, files/d.bin, files/e.bin, files/f.bin]
+
+  - name: exfil_distinct
+    kind: exfil
+    label: malicious
+    attack_case: distinct  # different account, rate and volume than the backup
+    account: drop
+    count: 16
+    window_s: [1800, 7000]
+    files: {count: [40, 80], size: [500000, 3000000]}
+    bwlimit: "0"           # unthrottled
+    transfers: 8
+
+content:
+  sizes: {}   # empty: content sizes drawn from the plan seed

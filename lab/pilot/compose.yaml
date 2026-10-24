@@ -1,0 +1,109 @@
+# Milestone 1 pilot: one organization, one storage service, one content service,
+# packet capture on the lab bridge. Runs inside a single VM.
+#
+# Every run writes into ./runs/<RUN_ID>/ on the VM:
+#   captures/   pcap from the capture container
+#   storage/    what the WebDAV server actually received (server side evidence)
+#   client/     manifest.jsonl, rclone logs, generated files
+#
+# Image tags are variables so a run config can record exactly what ran.
+# After the first pull, pin digests (see docs/pilot-runbook.md).
+
+name: flndr-pilot
+
+# Fails fast if RUN_ID is unset, so a run can never write into another run's folders
+x-require-run-id: ${RUN_ID:?set RUN_ID, for example pilot-001}
+
+networks:
+  labnet:
+    driver: bridge
+    driver_opts:
+      # Predictable Linux bridge name so tcpdump can target it
+      com.docker.network.bridge.name: br-lab
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+services:
+  storage:
+    # Emulated remote storage. Same server for backup and exfiltration sessions;
+    # the accounts differ, the software does not.
+    image: rclone/rclone:${RCLONE_TAG:-1.70.3}
+    command:
+      - serve
+      - webdav
+      - /data
+      - --addr=:8443
+      - --cert=/certs/storage.crt
+      - --key=/certs/storage.key
+      - --htpasswd=/certs/htpasswd
+      - --log-level=INFO
+    volumes:
+      - ./certs:/certs:ro
+      - type: bind
+        source: ${RUNS_DIR:-../../runs}/${RUN_ID}/storage
+        target: /data
+    networks:
+      labnet:
+        ipv4_address: 172.30.0.10
+
+  web:
+    # Ordinary HTTPS content service for background downloads
+    image: rclone/rclone:${RCLONE_TAG:-1.70.3}
+    command:
+      - serve
+      - http
+      - /content
+      - --addr=:8443
+      - --cert=/certs/web.crt
+      - --key=/certs/web.key
+      - --read-only
+    volumes:
+      - ./certs:/certs:ro
+      - type: bind
+        source: ${RUNS_DIR:-../../runs}/${RUN_ID}/content
+        target: /content
+        read_only: true
+    networks:
+      labnet:
+        ipv4_address: 172.30.0.11
+
+  capture:
+    # Shares the VM's network namespace so it can see the br-lab bridge.
+    # tcpdump flushes and closes the pcap cleanly on SIGTERM (docker compose stop).
+    build:
+      context: ./client
+      dockerfile: Dockerfile.capture
+    network_mode: host
+    cap_add: [NET_ADMIN, NET_RAW]
+    command: ["tcpdump", "-i", "br-lab", "-n", "-s", "0", "-U", "-w", "/captures/pilot.pcap"]
+    volumes:
+      - type: bind
+        source: ${RUNS_DIR:-../../runs}/${RUN_ID}/captures
+        target: /captures
+
+  client:
+    # Organization A host. Runs the scenario runner, which drives rclone and curl.
+    build:
+      context: ./client
+      args:
+        RCLONE_TAG: ${RCLONE_TAG:-1.70.3}
+    profiles: ["run"]   # only started with `docker compose run client ...`
+    env_file: [./secrets.env]
+    environment:
+      FLNDR_ORG_ID: org-a
+      FLNDR_HOST_ID: org-a-h01
+      FLNDR_CLIENT_IP: 172.30.0.20
+    extra_hosts:
+      - "storage.lab:172.30.0.10"
+      - "web.lab:172.30.0.11"
+    volumes:
+      - ./certs/ca.crt:/certs/ca.crt:ro
+      - ./profiles:/profiles:ro
+      - ../../src:/opt/flndr/src:ro
+      - type: bind
+        source: ${RUNS_DIR:-../../runs}/${RUN_ID}/client
+        target: /out
+    networks:
+      labnet:
+        ipv4_address: 172.30.0.20
