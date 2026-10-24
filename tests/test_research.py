@@ -51,26 +51,21 @@ def test_profiles_reach_the_episode_target():
 
 
 def _write_org(run_dir: Path, org: str, seed: int):
-    """Three hosts sharing one org conn.log, laid out as run-research.sh would."""
+    """One host per org, laid out as run-research.sh would, with the storage server
+    files in the SHARED run-level folder (runs/<id>/storage), not per org. This is
+    what the real stack produces; the verifier must look there."""
     org_dir = run_dir / org
-    all_conn = []
-    for i, h in enumerate(["h01", "h02", "h03"], 1):
-        host_id = f"{org}-{h}"
-        recs, conn = make_org(org, f"10.{seed}.{i}.20", 1000.0, 7200, org_dir / "storage",
-                              seed=seed * 10 + i, exfil_count=30, exfil_after_s=1500)
-        # make_org tags records with org as org_id but host as org-h01; fix host ids
-        for r in recs:
-            r.host_id = host_id
-        hd = org_dir / host_id
-        hd.mkdir(parents=True)
-        hd.joinpath("manifest.jsonl").write_text("\n".join(r.model_dump_json() for r in recs) + "\n")
-        hd.joinpath("run.json").write_text(json.dumps({"run_start_ts": 1000.0}))
-        hd.joinpath("plan.yaml").write_text(yaml.safe_dump({"duration_s": 7200}))
-        all_conn.append(conn)
+    host_id = f"{org}-h01"
+    recs, conn = make_org(org, f"10.{seed}.1.20", 1000.0, 7200, run_dir / "storage",
+                          seed=seed * 10 + 1, exfil_count=30, exfil_after_s=1500)
+    hd = org_dir / host_id
+    hd.mkdir(parents=True)
+    hd.joinpath("manifest.jsonl").write_text("\n".join(r.model_dump_json() for r in recs) + "\n")
+    hd.joinpath("run.json").write_text(json.dumps({"run_start_ts": 1000.0}))
+    hd.joinpath("plan.yaml").write_text(yaml.safe_dump({"duration_s": 7200}))
     zd = org_dir / "zeek"
     zd.mkdir()
-    merged = pd.concat(all_conn, ignore_index=True)
-    zd.joinpath("conn.log").write_text("\n".join(json.dumps(r) for r in merged.to_dict("records")) + "\n")
+    zd.joinpath("conn.log").write_text("\n".join(json.dumps(r) for r in conn.to_dict("records")) + "\n")
 
 
 def test_research_report_runs_three_orgs(tmp_path):
@@ -92,6 +87,9 @@ def test_research_report_runs_three_orgs(tmp_path):
     assert set(res["method"]) == {"local", "fedavg", "fedrep"}
     assert set(res["org_id"]) == {"org-a", "org-b", "org-c"}
     assert (res["candidate_recall"] >= res["episode_recall"]).all()
+    # Transfers must verify against the shared storage folder, so episodes exist.
+    # With per org storage (the bug), every transfer is uncertain and this is 0.
+    assert (res["episodes"] > 0).all()
 
 
 def test_smoke_profiles_expand():

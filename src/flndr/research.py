@@ -63,7 +63,13 @@ def load_org(run_dir: Path, org: str) -> OrgInput:
         raise ValueError(f"{org}: no host manifests found")
     t0 = min(starts)   # one window grid per org; hosts start within seconds
     conn = read_json_log(org_dir / "zeek" / "conn.log")
-    return OrgInput(org, records, conn, org_dir / "storage", t0, t0 + duration)
+    # The storage server is shared across orgs, so receipts live in one folder at
+    # the run root, not per org. Per host remote paths (backup-root/<host>/...) keep
+    # the orgs from colliding. Fall back to the per org folder for older layouts.
+    storage = run_dir / "storage"
+    if not storage.exists():
+        storage = org_dir / "storage"
+    return OrgInput(org, records, conn, storage, t0, t0 + duration)
 
 
 def main(argv=None) -> int:
