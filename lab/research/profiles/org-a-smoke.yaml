@@ -1,0 +1,51 @@
+# 20 minute smoke test of org-a: proves the plumbing before a 16 h run.
+# Not research data. Short phases, few sessions. Attacks after the 5 min warm-up.
+profile_id: org-a
+seed: 1001
+hosts: [org-a-h01, org-a-h02]
+duration_s: 1200
+min_transfer_gap_s: 10
+
+workloads:
+  - name: backup_bulk
+    kind: backup
+    label: benign
+    account: backup
+    late_window_s: [840, 1200]
+    every_s: 90
+    jitter_s: 15
+    files: {count: [8, 16], size: [200000, 1500000]}
+    bwlimit: 4M
+    transfers: 4
+
+  - name: web_background
+    kind: web
+    label: benign
+    every_s: 20
+    jitter_s: 8
+    paths: [files/a.bin, files/b.bin, files/c.bin, files/d.bin]
+
+  - name: exfil_distinct
+    kind: exfil
+    label: malicious
+    attack_case: distinct
+    account: drop
+    count: 10
+    window_s: [300, 1200]
+    files: {count: [30, 60], size: [500000, 2000000]}
+    bwlimit: "0"
+    transfers: 8
+
+  - name: exfil_overlapping
+    kind: exfil
+    label: malicious
+    attack_case: overlapping
+    account: drop
+    count: 10
+    window_s: [300, 1200]
+    files: {count: [8, 16], size: [200000, 1500000]}
+    bwlimit: 4M
+    transfers: 4
+
+content:
+  sizes: {}

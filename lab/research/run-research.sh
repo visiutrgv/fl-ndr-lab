@@ -21,7 +21,6 @@ export RUN_ID=${3:?RUN_ID, e.g. full-s1}
 RUNS=${RUNS_DIR:-../../runs}
 REPO=$(cd ../.. && pwd)
 ORGS=(org-a org-b org-c)
-HOSTS=(h01 h02 h03)
 declare -A SUBNET=( [org-a]=172.31.0 [org-b]=172.32.0 [org-c]=172.33.0 )
 declare -A NET=( [org-a]=flndr-research_orgneta [org-b]=flndr-research_orgnetb [org-c]=flndr-research_orgnetc )
 
@@ -29,7 +28,7 @@ declare -A NET=( [org-a]=flndr-research_orgneta [org-b]=flndr-research_orgnetb [
 #    the profile seed so s1/s2/s3 are independent deployments.
 declare -A SEEDNUM=( [s1]=1 [s2]=2 [s3]=3 )
 for org in "${ORGS[@]}"; do
-  prof=profiles/${org}.yaml
+  prof=profiles/${org}${PROFILE_SUFFIX:-}.yaml
   # Override the profile seed for this deployment seed, keeping it reproducible
   tmp=$(mktemp)
   python3 -c "import yaml,sys; d=yaml.safe_load(open('$prof')); d['seed']=d['seed']*10+${SEEDNUM[$SEED_LABEL]}; yaml.safe_dump(d,open('$tmp','w'))"
@@ -56,9 +55,11 @@ pids=()
 for org in "${ORGS[@]}"; do
   sub=${SUBNET[$org]}
   i=0
-  for h in "${HOSTS[@]}"; do
-    i=$((i+1)); ip=${sub}.$((20+i)); host_id=${org}-${h}
-    out="$RUNS/$RUN_ID/$org/$host_id"
+  # Iterate the host plans that were actually generated, so a profile with two
+  # hosts (smoke test) or three (research) both work with no edits here.
+  for plan in "$RUNS/$RUN_ID/$org"/*/plan.yaml; do
+    out=$(dirname "$plan"); host_id=$(basename "$out")
+    i=$((i+1)); ip=${sub}.$((20+i))
     docker run --rm --name "client-${host_id}" \
       --network "${NET[$org]}" --ip "$ip" \
       --env-file ./secrets.env \

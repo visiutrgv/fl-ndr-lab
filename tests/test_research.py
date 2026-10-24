@@ -92,3 +92,15 @@ def test_research_report_runs_three_orgs(tmp_path):
     assert set(res["method"]) == {"local", "fedavg", "fedrep"}
     assert set(res["org_id"]) == {"org-a", "org-b", "org-c"}
     assert (res["candidate_recall"] >= res["episode_recall"]).all()
+
+
+def test_smoke_profiles_expand():
+    for org in ["a", "b", "c"]:
+        prof = yaml.safe_load((PROFILES / f"org-{org}-smoke.yaml").read_text())
+        plans = make_org_plans(prof, "full")
+        assert len(plans) == 2
+        for plan in plans.values():
+            assert plan["duration_s"] == 1200
+            mal = [s for s in plan["sessions"] if s["intended_label"] == "malicious"]
+            assert len(mal) >= 15
+            assert all(s["planned_at_s"] >= 300 for s in mal)   # none in warm-up

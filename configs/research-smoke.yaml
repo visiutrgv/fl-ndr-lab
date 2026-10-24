@@ -1,0 +1,17 @@
+# Smoke test analysis config. 30 s windows, 20 min total. Plumbing check only.
+window_s: 30
+phases:
+  warmup: [0, 300]
+  train: [300, 690]
+  validation: [690, 840]
+  test: [840, 1200]
+embargo_s: 30
+recall_target: 0.8
+benign_sample_rate: 0.3
+zeek_logging_delay_s: 0
+verify: {pad_s: 5, min_byte_fraction: 0.95, max_missed_fraction: 0.01}
+detector: {n_estimators: 100, warmup_quantile: 0.9, seed: 0}
+fed: {rounds: 10, fedavg_local_epochs: 2, fedrep_head_epochs: 3, fedrep_encoder_epochs: 1, lr: 0.01, batch_size: 32, seed: 0}
+model: numpy
+hidden: [16, 8]
+methods: [local, fedavg, fedrep]
