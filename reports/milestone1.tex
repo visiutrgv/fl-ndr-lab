@@ -1,12 +1,11 @@
-%% fl_ndr_paper.tex
-%% IEEEtran journal draft for:
+%% milestone1.tex
+%% IEEEtran report for:
 %% "Benefits and Risks of Benign-Behavior Transfer in Federated Network Detection"
 %% Villarreal, Gonzales, Gonzalez, Tapia (UTRGV)
 %%
-%% DRAFT. The method and experimental design are final. Results marked [TODO]
-%% wait on the three-organization research runs; do not fill them with the pilot
-%% numbers, which validate the pipeline only. Section V reports the pilot run
-%% truthfully and separately.
+%% Milestone 1 report. Method and design are final. Section VI reports PRELIMINARY
+%% multi-organization results from the first of six deployments (seed 1, full
+%% variant); these are directional, not the final pooled results.
 
 \documentclass[journal]{IEEEtran}
 
@@ -45,11 +44,15 @@ similarity to legitimate transfers, and grades detection against independently
 verified ground truth. On this testbed we compare a local anomaly detector, a
 local-only classifier, global federated averaging (FedAvg), and a personalized
 federated method with a shared representation and local prediction heads
-(FedRep). We measure where transferring benign behavior lowers false alerts and
-where it costs attack recall, reporting per-organization effects, candidate-stage
-misses, and detection delay. This paper describes the testbed, the labeling and
-evaluation methodology, and a pilot run that validates the full path from a real
-transfer to a graded prediction. The multi-organization results are in progress.
+(FedRep). This report contributes the testbed, a verified-label methodology that
+separates intended from observed labels, a causal feature and evaluation
+pipeline, and a validated end-to-end realization demonstrated on a
+single-organization pilot in which all 220 sessions verified against three
+independent evidence sources. We also report preliminary per-organization
+results from the first of six planned deployments, which already show the two
+effects the study targets: at one organization, federation preserves recall and
+lowers false alerts, while at another it lowers false alerts at a recall cost at
+the edge of our safety tolerance. The full, seed-pooled study is in progress.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -87,6 +90,26 @@ that labels derived from IP and time windows alone misclassified failed
 connection attempts as attacks, and that aggregate scores hid large per-class
 errors. These findings motivate our separation of intended from verified labels
 and our per-class, per-organization reporting.
+
+\subsection{Contributions}
+This report makes the following contributions:
+\begin{itemize}
+\item A reproducible, isolated testbed that generates real network traffic for
+several simulated organizations and emulates data exfiltration at three
+controlled levels of similarity to legitimate transfers, using the same transfer
+software for benign and malicious sessions.
+\item A labeling methodology that separates the intended label from a verified
+label established independently from client execution, server-side cryptographic
+receipt, and packet captures, and that keeps attempted and uncertain sessions out
+of training and grading rather than guessing them.
+\item A causal feature and evaluation pipeline that scores each host window at its
+true data-availability time and reports candidate-stage misses, per-organization
+negative transfer, and detection delay.
+\item A validated end-to-end realization, demonstrated on a single-organization
+pilot (Section~\ref{sec:pilot}) and extended to a first three-organization
+deployment (Section~\ref{sec:prelim}), with a public, versioned implementation,
+pinned dependencies, seeded scenarios, and must-fail leakage fixtures.
+\end{itemize}
 
 \section{Threat Model and Research Question}
 
@@ -242,58 +265,113 @@ Negative transfer & Per-organization change versus the paired local-only baselin
 \end{tabular}
 \end{table}
 
-\section{Preliminary Results: Pilot Validation}
+\section{Pilot Validation}
+\label{sec:pilot}
 
 Before the multi-organization study, we validated the full path from a real
 transfer to a graded prediction with a single-organization pilot. The pilot ran
 two hours of real traffic: 24 backup sessions, 180 web requests, and 16 emulated
 exfiltration episodes, with attacks confined to the period after a 30-minute
-warm-up. All 220 sessions completed. The verifier confirmed 220 of 220 sessions
-against client status, server-side hashes, and connection records. Two
-exfiltration sessions showed minor packet-capture gaps below one percent of their
-transferred bytes; these were recorded as warnings rather than excluded, since
-byte counts are recovered from sequence numbers. After enlarging the capture
-buffer, a repeated check reported zero dropped packets.
+warm-up. All 220 sessions completed, and the verifier confirmed 220 of 220 against
+client status, server-side hashes, and connection records. Two exfiltration
+sessions showed minor packet-capture gaps below one percent of their transferred
+bytes; these were recorded as warnings rather than excluded, since byte counts are
+recovered from TCP sequence numbers. After enlarging the capture buffer, a repeated
+run reported zero dropped packets.
 
-The pilot confirms that an arbitrary feature row can be traced back to its
-scenario session, the client log, the server hash check, and the corresponding
-connection records. We stress that the pilot classifier scores are not
-research results: with only a handful of attack episodes per phase, alert
-thresholds are unstable, and the pilot is sized to exercise the pipeline, not to
-measure transfer effects. The multi-organization results in
-Table~\ref{tab:results} are the subject of the study.
+The pilot confirms that an arbitrary feature row traces back to its scenario
+session, the client log, the server hash check, and the corresponding connection
+records. We stress that the pilot classifier scores are not research results: with
+only a handful of attack episodes per phase, alert thresholds are unstable, and
+the pilot is sized to exercise the pipeline, not to measure transfer effects.
+
+\section{Preliminary Multi-Organization Results}
+\label{sec:prelim}
+
+Table~\ref{tab:results} reports the first of the six planned deployments
+(deployment seed~1, the full variant, in which every organization trains on its
+backup workflow). These numbers are directional: a single deployment seed, before
+the paired transfer test that needs both profile variants, and before pooling
+across the three seeds. We include them to show that the pipeline distinguishes
+the methods and to preview the effects the full study measures.
 
 \begin{table}[!t]
 \renewcommand{\arraystretch}{1.3}
-\caption{Per-Organization Results by Method [TODO: fill from research runs]}
+\caption{Preliminary Per-Organization Results (Deployment Seed 1, Full Variant)}
 \label{tab:results}
 \centering
-\begin{tabular}{|l|l|c|c|c|}
+\begin{tabular}{|l|l|c|c|c|c|}
 \hline
-\textbf{Org} & \textbf{Method} & \textbf{Recall} & \textbf{FA/host-day} &
-\textbf{Candidate recall} \\
+\textbf{Org} & \textbf{Method} & \textbf{Recall} & \textbf{FA/day} &
+\textbf{Cand.} & \textbf{Prec.} \\
 \hline
-A & Local   & -- & -- & -- \\
-A & FedAvg  & -- & -- & -- \\
-A & FedRep  & -- & -- & -- \\
+A & Local  & 0.89 & 69.4 & 1.00 & 0.32 \\
+A & FedAvg & 0.84 & 65.4 & 1.00 & 0.32 \\
+A & FedRep & 0.84 & 65.4 & 1.00 & 0.32 \\
 \hline
-B & Local   & -- & -- & -- \\
-B & FedAvg  & -- & -- & -- \\
-B & FedRep  & -- & -- & -- \\
+B & Local  & 0.18 & 18.4 & 0.25 & 0.31 \\
+B & FedAvg & 0.25 & 24.5 & 0.25 & 0.33 \\
+B & FedRep & 0.21 & 20.4 & 0.25 & 0.33 \\
 \hline
-C & Local   & -- & -- & -- \\
-C & FedAvg  & -- & -- & -- \\
-C & FedRep  & -- & -- & -- \\
+C & Local  & 0.87 & 67.4 & 0.97 & 0.43 \\
+C & FedAvg & 0.87 & 63.3 & 0.97 & 0.45 \\
+C & FedRep & 0.87 & 63.3 & 0.97 & 0.45 \\
 \hline
 \end{tabular}
+
+\vspace{2pt}
+\footnotesize Test-phase episodes: A$=$19, B$=$28, C$=$31. FA/day is false alerts
+per host-day; Cand.\ is candidate recall; Prec.\ is precision.
 \end{table}
+
+Three observations stand out, all subject to the caveats above.
+
+\emph{A benefit at organization C.} Federation leaves C's recall unchanged at
+0.87 while lowering false alerts from 67.4 to 63.3 per host-day. With zero recall
+loss, this is the clean benefit the hypothesis predicts: the same detection at
+lower investigative cost.
+
+\emph{A borderline cost at organization A.} Federation lowers A's false alerts
+from 69.4 to 65.4 but also lowers recall from 0.89 to 0.84. That recall loss sits
+at the edge of our 0.05 safety tolerance, so this does not yet count as a clean
+benefit; it is the negative-transfer direction the study is designed to detect.
+
+\emph{A candidate-stage limit at organization B.} The frozen detector passes only
+25\% of B's attack episodes to the classifier, which caps recall for all three
+methods and makes B's comparison uninformative in this seed. Organization B's many
+small file synchronizations give it a broad benign baseline, so smaller
+exfiltration is less anomalous. We are determining, per attack case, whether this
+is the expected similarity effect or an undersensitive cutoff; if the latter, any
+change to the frozen detector will be a logged protocol revision applied before the
+final test, not an in-run adjustment.
+
+Across all three organizations, FedRep and FedAvg are nearly identical in this
+seed. A personalization advantage, if present, should emerge with more
+heterogeneity and across seeds; we do not read its absence here as a result. False
+alert rates are high in absolute terms (60 to 70 per host-day at A and C), driven
+by the 0.90 recall target forcing a low threshold; the relative comparison between
+methods is the quantity of interest, and we will also report the trade-off at
+several recall targets.
+
+\section{Reproducibility}
+
+The testbed, scenario runner, labeling, feature, federation, and evaluation code
+are released as a single repository with pinned dependencies and container image
+digests. Every run records the scenario plan, its random seed, the exact code
+commit, and the image digests used, and a run can be regenerated from that
+manifest. Ground-truth labels are never derived from detector output. The leakage
+checks that forbid a session or attack episode from appearing in more than one
+chronological phase are enforced at run time and are covered by fixtures
+constructed to fail them, so a regression that reintroduces leakage is caught
+automatically rather than silently changing results.
 
 \section{Discussion and Limitations}
 
-The pilot already shows the central difficulty the study measures: in an initial
-report, every false alert fell on a backup window, which is exactly the benign
-behavior an attacker using the same service would imitate. This is a property to
-be measured, not a bug.
+The preliminary run already shows the central difficulty the study measures.
+Organization B's small-synchronization baseline hides exfiltration shaped like its
+normal transfers, and organization A's borderline recall loss under federation is
+the negative-transfer risk made concrete. Both are properties to be measured, not
+defects.
 
 Several limitations are inherent to the design and are stated plainly. The testbed
 uses a single storage service and a single transfer tool; a second independent
@@ -306,17 +384,72 @@ intent, and we report that boundary rather than conceal it. Keeping data local i
 not a formal privacy guarantee; differential privacy and secure aggregation are
 left as extensions.
 
-\section{Conclusion and Future Work}
+\section{Project Roadmap}
 
-We have built and validated a reproducible testbed for studying when sharing
-benign network behavior across organizations reduces false alerts and when it
-hides similar attacks, together with a labeling and evaluation methodology that
-separates intended from verified labels and reports per-organization effects. The
-single-organization pilot confirms an auditable path from a real transfer to a
-graded prediction. The multi-organization study comparing local, global, and
-personalized federation across the three attack-similarity levels is in progress,
-along with a shadow-mode replay over time-ordered telemetry. Federated alert
-grouping before ticket creation remains a separate follow-up study.
+Table~\ref{tab:roadmap} places this report in the context of the full study.
+Phase~0 is complete. Phase~1 is in progress: the first of six deployments is
+graded above, and the remaining five are generating data. Each later phase has a
+defined entry gate, so a phase does not begin until the one before it has produced
+the evidence it depends on.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.3}
+\caption{Project Roadmap}
+\label{tab:roadmap}
+\centering
+\begin{tabular}{|c|p{3.4cm}|c|c|}
+\hline
+\textbf{Phase} & \textbf{Work} & \textbf{Status} & \textbf{Target} \\
+\hline
+0 & Pilot: validate the path from a real transfer to a graded prediction &
+Complete & Oct \\
+\hline
+1 & Three-organization data generation; six deployments (two variants, three
+seeds) & In progress & Nov \\
+\hline
+2 & Federated comparison: Flower deployment reproducing the reference FedAvg and
+FedRep & Planned & Nov \\
+\hline
+3 & Transfer analysis across peer coverage and the three attack-similarity
+levels & Planned & Nov \\
+\hline
+4 & Shadow-mode replay over time-ordered telemetry & Planned & Dec \\
+\hline
+5 & Pooled analysis, write-up, and submission & Planned & Dec \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Conclusion and Next Steps}
+
+We have built and validated a reproducible testbed and a verified-label
+methodology for studying when sharing benign network behavior across
+organizations reduces false alerts and when it conceals similar attacks. The
+single-organization pilot confirms a complete, auditable path from a real
+transfer to a graded prediction, and the first three-organization deployment
+already exhibits a clean benefit at one organization and a borderline
+negative-transfer cost at another. The remaining work is defined and gated:
+
+\begin{enumerate}
+\item \textbf{Complete the research data.} Run the remaining five deployments so
+that attack episodes pool to at least thirty per organization per attack case,
+the count needed to estimate recall with a usable confidence interval.
+\item \textbf{Resolve the organization B candidate limit} by attributing its
+candidate-stage misses to attack case, and decide, as a logged protocol revision
+if warranted, whether the detector cutoff needs adjustment before the final test.
+\item \textbf{Federated comparison.} A Flower deployment must reproduce the in-
+process reference for FedAvg and FedRep within tolerance before any federated
+result is reported, which isolates orchestration bugs from scientific claims.
+\item \textbf{Transfer analysis.} Compare the methods across peer coverage and the
+three attack-similarity levels, reporting per-organization negative transfer and
+the point at which matched exfiltration becomes indistinguishable in the chosen
+features.
+\item \textbf{Shadow-mode replay} over time-ordered telemetry, then pooled
+write-up and submission by the end of the fall term.
+\end{enumerate}
+
+Federated alert grouping before ticket creation remains a separate follow-up
+study.
 
 \section*{Acknowledgment}
 The authors thank Dr. Sergei Chuprov for advising this work.
