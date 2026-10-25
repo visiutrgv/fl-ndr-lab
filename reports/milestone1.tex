@@ -1,0 +1,332 @@
+%% fl_ndr_paper.tex
+%% IEEEtran journal draft for:
+%% "Benefits and Risks of Benign-Behavior Transfer in Federated Network Detection"
+%% Villarreal, Gonzales, Gonzalez, Tapia (UTRGV)
+%%
+%% DRAFT. The method and experimental design are final. Results marked [TODO]
+%% wait on the three-organization research runs; do not fill them with the pilot
+%% numbers, which validate the pipeline only. Section V reports the pilot run
+%% truthfully and separately.
+
+\documentclass[journal]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{url}
+
+\hyphenation{net-works}
+
+\begin{document}
+
+\title{Benefits and Risks of Benign-Behavior Transfer\\ in Federated Network Detection}
+
+\author{Damian~Villarreal,
+        Andres~Gonzales,
+        Ruby~Gonzalez,
+        and~Luis~Tapia% <-this % stops a space
+\thanks{The authors are with the Department of Computer Science,
+University of Texas Rio Grande Valley, Edinburg, TX, USA.}%
+\thanks{Manuscript prepared \today.}}
+
+\markboth{UTRGV Computer Science, Federated Learning Research, 2026}%
+{Villarreal \MakeLowercase{\textit{et al.}}: Benign-Behavior Transfer in Federated Network Detection}
+
+\maketitle
+
+\begin{abstract}
+Federated learning may reduce network detection and response (NDR) false alerts
+by sharing knowledge of benign behavior across organizations, but the same
+sharing may conceal attacks that resemble another organization's legitimate
+traffic. We build a reproducible testbed that generates real network traffic for
+several simulated organizations, emulates data exfiltration at three levels of
+similarity to legitimate transfers, and grades detection against independently
+verified ground truth. On this testbed we compare a local anomaly detector, a
+local-only classifier, global federated averaging (FedAvg), and a personalized
+federated method with a shared representation and local prediction heads
+(FedRep). We measure where transferring benign behavior lowers false alerts and
+where it costs attack recall, reporting per-organization effects, candidate-stage
+misses, and detection delay. This paper describes the testbed, the labeling and
+evaluation methodology, and a pilot run that validates the full path from a real
+transfer to a graded prediction. The multi-organization results are in progress.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Network detection and response, federated learning, negative transfer, false
+alerts, data exfiltration, reproducible evaluation.
+\end{IEEEkeywords}
+
+\IEEEpeerreviewmaketitle
+
+\section{Introduction and Related Work}
+
+\IEEEPARstart{N}{ew} legitimate activity can trigger network alerts and repeated
+investigations in security operations centers. A cloud backup, for example, may
+generate unusual outbound transfers, while an attacker may use the same services
+to exfiltrate data. Knowledge of benign behavior observed at peer organizations
+could reduce this noise, but it could also broaden what a detector accepts as
+benign and so hide similar attacks. We isolate how peer knowledge of legitimate
+deployments affects both false alerts and the detection of similar attacks.
+
+Federated normal-behavior modeling for intrusion detection on distributed
+clients is established in DIoT~\cite{diot}. Shared representations with local
+prediction heads were introduced as FedRep~\cite{fedrep} and provide the
+personalization mechanism we evaluate. Prototype-based knowledge sharing under
+non-IID conditions is studied in PROTEAN~\cite{protean}, and community-based
+intrusion detection with resilience to poisoning is studied in
+SimGuard~\cite{simguard}. Our contribution is not a new model but an isolation of
+when transferring benign behavior helps and when it harms, measured on a testbed
+with verified labels.
+
+Our evaluation methodology follows the guidance of Arp
+\emph{et al.}~\cite{arp}, who identify ten common pitfalls in security machine
+learning, several of which arise from how data is collected, labeled, and split.
+Engelen \emph{et al.}~\cite{engelen} show, in a reconstruction of CIC-IDS2017,
+that labels derived from IP and time windows alone misclassified failed
+connection attempts as attacks, and that aggregate scores hid large per-class
+errors. These findings motivate our separation of intended from verified labels
+and our per-class, per-organization reporting.
+
+\section{Threat Model and Research Question}
+
+We assume a host inside an organization is already compromised and emulate the
+outbound transfer phase of an attack using synthetic files designated as
+sensitive. We do not model the full intrusion chain, since the research question
+concerns whether the resulting network activity is distinguishable from
+legitimate transfers. Each organization retains its own data; only model
+parameters are exchanged. Keeping data local is not claimed as a formal privacy
+guarantee.
+
+\textbf{Research question.} Under what conditions does transferring benign
+network behavior across organizations reduce false alerts without degrading
+attack detection? We hypothesize that the benefit and the harm both depend on
+peer coverage, organizational differences, and attack-benign similarity, and
+that personalization mitigates, but does not eliminate, harmful transfer.
+
+\section{System and Method}
+
+\subsection{Testbed}
+Each organization is a set of hosts on an isolated network that generate real
+packets to controlled services. A capture point records traffic per
+organization; organizations do not route to each other. The design has three
+planes: a traffic lab that runs legitimate workloads and controlled exfiltration,
+a learning system that extracts features and trains local and federated
+classifiers, and an experiment controller that records what actually happened and
+grades predictions against that record. The controller never supplies test labels
+to training.
+
+Legitimate workloads include scheduled bulk backups, incremental file
+synchronization, file downloads, and routine HTTPS requests. Exfiltration reuses
+the same transfer software and service as the legitimate workloads, so the model
+cannot separate the two by tool fingerprint alone. We emulate remote storage with
+a self-hosted WebDAV server over TLS; we describe it as emulated remote storage
+and do not claim it reproduces commercial cloud infrastructure.
+
+\subsection{Candidate generation and classifier}
+A per-organization anomaly detector (isolation forest) is fitted on an initial
+benign warm-up period and then frozen. It flags candidate windows that the
+classifier scores. Attacks the detector never flags cannot be recovered
+downstream, so we report candidate recall as an upper bound on end-to-end recall.
+The classifier is a small multilayer perceptron with a shared encoder and a
+binary prediction head. We compare four conditions:
+\begin{itemize}
+\item the anomaly detector alone;
+\item a local-only classifier trained on one organization's data;
+\item global federation (FedAvg), averaging the whole model;
+\item personalized federation (FedRep), averaging only the encoder while each
+organization retains its own prediction head.
+\end{itemize}
+Each organization selects its own alert threshold on local validation data to
+meet a common recall target while minimizing false alerts; thresholds are frozen
+before the test period.
+
+\subsection{Labels and verification}
+The scenario controller assigns an intended label before execution. The observed
+label is established independently from three sources: client execution status,
+server-side receipt of the transferred files verified by cryptographic hash, and
+packet captures with the corresponding connection records. No detector output is
+used as a label. Sessions are classified as verified, attempted (a malicious
+session that failed on the client but put traffic on the wire), failed, or
+uncertain. Attempted and uncertain sessions are excluded from training and
+grading and reported separately, following the CIC-IDS2017 lesson. Window labels
+are assigned only from verified evidence; traffic that cannot be attributed to a
+session is never assumed benign.
+
+\subsection{Features and causal timing}
+Features are summarized over fixed host time windows: outbound and inbound bytes,
+transfer ratios, connection counts and durations, destination counts, failed
+connection fraction, and recurrence or destination novelty relative to the host's
+own past. Raw addresses, ports, identifiers, scenario names, and labels are
+excluded from model inputs. Each connection is counted in the window in which its
+record became available, not when it started, so detection latency reflects what
+a deployed system would observe. Scaling statistics are fitted on training data
+only.
+
+\subsection{Splits}
+All organizations share one set of chronological phases: warm-up, training,
+validation, adaptation, and test. Sessions that cross a phase boundary are removed
+from both sides, and an automated check fails the experiment if any session or
+attack episode appears in more than one phase. Hyperparameters and thresholds are
+chosen on validation; the test period is opened once.
+
+\section{Experimental Design}
+
+We simulate three organizations with different workload profiles. Organization A
+runs bulk backups and daytime web activity, organization B runs frequent small
+file synchronizations, and organization C runs downloads and web activity without
+the backup workflow until it first appears in C's test period. The primary
+transfer test places a service in selected peers' training data but absent from
+the target's training and validation, and asks whether peer knowledge helps the
+target when the service first appears. We rotate which organization is the target.
+
+Exfiltration is generated at three levels of similarity to legitimate transfers:
+distinct in rate, timing, or destination; overlapping in service and partly in
+size and schedule; and closely matched in volume and timing. We also include a
+feature-space control in which benign and malicious inputs are identical, to show
+that such inputs cannot determine intent.
+
+We grade on a later held-out period using the measures in Table~\ref{tab:metrics}.
+Uncertainty is estimated by resampling independent attack episodes and deployment
+seeds, not individual windows. We run two profile variants (the target service
+present throughout, or introduced only in the test period) across three
+independent deployment seeds, and pool attack episodes across seeds to reach at
+least thirty verified episodes per organization per attack case.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.3}
+\caption{Evaluation Measures}
+\label{tab:metrics}
+\centering
+\begin{tabular}{|p{2.5cm}|p{5.0cm}|}
+\hline
+\textbf{Measure} & \textbf{Definition} \\
+\hline
+False alerts per host-day & Benign windows flagged, normalized by monitored
+host-hours over 24 \\
+\hline
+End-to-end recall & Verified attack episodes with a qualifying alert, including
+candidate-stage misses \\
+\hline
+Candidate recall & Attack episodes reaching the classifier at all \\
+\hline
+Precision & Attack-associated alerts over all alerts \\
+\hline
+Detection delay & First qualifying alert time minus attack start, using feature
+availability time \\
+\hline
+Negative transfer & Per-organization change versus the paired local-only baseline \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Preliminary Results: Pilot Validation}
+
+Before the multi-organization study, we validated the full path from a real
+transfer to a graded prediction with a single-organization pilot. The pilot ran
+two hours of real traffic: 24 backup sessions, 180 web requests, and 16 emulated
+exfiltration episodes, with attacks confined to the period after a 30-minute
+warm-up. All 220 sessions completed. The verifier confirmed 220 of 220 sessions
+against client status, server-side hashes, and connection records. Two
+exfiltration sessions showed minor packet-capture gaps below one percent of their
+transferred bytes; these were recorded as warnings rather than excluded, since
+byte counts are recovered from sequence numbers. After enlarging the capture
+buffer, a repeated check reported zero dropped packets.
+
+The pilot confirms that an arbitrary feature row can be traced back to its
+scenario session, the client log, the server hash check, and the corresponding
+connection records. We stress that the pilot classifier scores are not
+research results: with only a handful of attack episodes per phase, alert
+thresholds are unstable, and the pilot is sized to exercise the pipeline, not to
+measure transfer effects. The multi-organization results in
+Table~\ref{tab:results} are the subject of the study.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.3}
+\caption{Per-Organization Results by Method [TODO: fill from research runs]}
+\label{tab:results}
+\centering
+\begin{tabular}{|l|l|c|c|c|}
+\hline
+\textbf{Org} & \textbf{Method} & \textbf{Recall} & \textbf{FA/host-day} &
+\textbf{Candidate recall} \\
+\hline
+A & Local   & -- & -- & -- \\
+A & FedAvg  & -- & -- & -- \\
+A & FedRep  & -- & -- & -- \\
+\hline
+B & Local   & -- & -- & -- \\
+B & FedAvg  & -- & -- & -- \\
+B & FedRep  & -- & -- & -- \\
+\hline
+C & Local   & -- & -- & -- \\
+C & FedAvg  & -- & -- & -- \\
+C & FedRep  & -- & -- & -- \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Discussion and Limitations}
+
+The pilot already shows the central difficulty the study measures: in an initial
+report, every false alert fell on a backup window, which is exactly the benign
+behavior an attacker using the same service would imitate. This is a property to
+be measured, not a bug.
+
+Several limitations are inherent to the design and are stated plainly. The testbed
+uses a single storage service and a single transfer tool; a second independent
+implementation is needed before claims generalize beyond the tested tooling.
+Federation is simulated on one host, which is an experimental convenience, not a
+demonstration of data isolation against a host administrator. Co-locating hosts
+in one lab does not reproduce the diversity of a real fleet. Where the selected
+features become identical for benign and malicious activity, no model can recover
+intent, and we report that boundary rather than conceal it. Keeping data local is
+not a formal privacy guarantee; differential privacy and secure aggregation are
+left as extensions.
+
+\section{Conclusion and Future Work}
+
+We have built and validated a reproducible testbed for studying when sharing
+benign network behavior across organizations reduces false alerts and when it
+hides similar attacks, together with a labeling and evaluation methodology that
+separates intended from verified labels and reports per-organization effects. The
+single-organization pilot confirms an auditable path from a real transfer to a
+graded prediction. The multi-organization study comparing local, global, and
+personalized federation across the three attack-similarity levels is in progress,
+along with a shadow-mode replay over time-ordered telemetry. Federated alert
+grouping before ticket creation remains a separate follow-up study.
+
+\section*{Acknowledgment}
+The authors thank Dr. Sergei Chuprov for advising this work.
+
+\begin{thebibliography}{1}
+
+\bibitem{diot}
+T.~D.~Nguyen \emph{et al.}, ``D\"IoT: A federated self-learning anomaly detection
+system for IoT,'' in \emph{Proc. IEEE ICDCS}, 2019, pp. 756--767.
+
+\bibitem{fedrep}
+L.~Collins \emph{et al.}, ``Exploiting shared representations for personalized
+federated learning,'' in \emph{Proc. ICML}, vol. 139, 2021, pp. 2089--2099.
+
+\bibitem{protean}
+S.~Chennoufi \emph{et al.}, ``PROTEAN: Federated intrusion detection in non-IID
+environments through prototype-based knowledge sharing,'' in \emph{Proc. ESORICS},
+2025, arXiv:2507.00524.
+
+\bibitem{simguard}
+P.~Eichhammer and H.~P.~Reiser, ``SimGuard: Towards resilience of community-based
+intrusion detection,'' in \emph{Proc. ACM SAC}, 2026, pp. 385--394.
+
+\bibitem{arp}
+D.~Arp \emph{et al.}, ``Dos and don'ts of machine learning in computer security,''
+in \emph{Proc. USENIX Security}, 2022, pp. 3971--3988.
+
+\bibitem{engelen}
+G.~Engelen, V.~Rimmer, and W.~Joosen, ``Troubleshooting an intrusion detection
+dataset: the CICIDS2017 case study,'' in \emph{Proc. IEEE Security and Privacy
+Workshops (WTMC)}, 2021, pp. 7--12.
+
+\end{thebibliography}
+
+\end{document}
