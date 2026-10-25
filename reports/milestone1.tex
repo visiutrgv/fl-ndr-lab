@@ -100,9 +100,11 @@ guarantee.
 
 \textbf{Research question.} Under what conditions does transferring benign
 network behavior across organizations reduce false alerts without degrading
-attack detection? We hypothesize that the benefit and the harm both depend on
-peer coverage, organizational differences, and attack-benign similarity, and
-that personalization mitigates, but does not eliminate, harmful transfer.
+attack detection? Our controlled heterogeneity factor is peer coverage. Peer
+coverage counts the peer organizations (zero, one, or two) that train on a
+service the target never trains on. We also vary attack-benign similarity at
+three levels and workload difference between organizations at two levels. We
+hypothesize that personalization reduces harmful transfer without removing it.
 
 \section{System and Method}
 
@@ -138,8 +140,10 @@ binary prediction head. We compare four conditions:
 organization retains its own prediction head.
 \end{itemize}
 Each organization selects its own alert threshold on local validation data to
-meet a common recall target while minimizing false alerts; thresholds are frozen
-before the test period.
+reach an episode recall of 0.90 with as few false alerts as possible. Thresholds
+are frozen before the test period. Our primary safety constraint is a recall loss
+of at most 0.05 against the paired local-only baseline. A drop in false alerts
+supports our hypothesis only when the method stays within that limit.
 
 \subsection{Labels and verification}
 The scenario controller assigns an intended label before execution. The observed
@@ -180,6 +184,12 @@ transfer test places a service in selected peers' training data but absent from
 the target's training and validation, and asks whether peer knowledge helps the
 target when the service first appears. We rotate which organization is the target.
 
+We also test a benign service that no organization trains on. A media sync
+workflow, with larger files and a different schedule from the backups, runs only
+in the test period at every organization. This condition shows how each method
+treats new legitimate activity when no peer can help. With the locally familiar
+and peer-observed cases, it completes the three conditions from the proposal.
+
 Exfiltration is generated at three levels of similarity to legitimate transfers:
 distinct in rate, timing, or destination; overlapping in service and partly in
 size and schedule; and closely matched in volume and timing. We also include a
@@ -192,6 +202,18 @@ seeds, not individual windows. We run two profile variants (the target service
 present throughout, or introduced only in the test period) across three
 independent deployment seeds, and pool attack episodes across seeds to reach at
 least thirty verified episodes per organization per attack case.
+
+Each organization has three client hosts. All three organizations run on one
+virtual machine. Each organization has its own Docker network and its own packet
+capture, and the networks never route to each other. One simulated day lasts two
+real hours. Each deployment covers eight simulated days, with warm-up (1 day),
+training (3), validation (1), adaptation (1), and test (2). The two variants and
+three seeds give six lab runs of about sixteen hours each. Every host schedules
+twelve exfiltration episodes per attack case. The classifier is a PyTorch MLP
+with hidden layers of 64 and 32 units. It trains with Adam and a class-weighted
+loss. The protocol fixes three model seeds per deployment seed. Local-only,
+FedAvg, and FedRep run in a single-process reference implementation. A Flower
+deployment must reproduce those results before we use it.
 
 \begin{table}[!t]
 \renewcommand{\arraystretch}{1.3}
