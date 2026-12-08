@@ -106,10 +106,28 @@ python -m flndr.research runs/full-s1 --config configs/research.yaml
 
 ## 8. The transfer test (full vs late)
 
-The primary comparison needs both variants. For target org C: C is **late** (backup only in test), peers A and B are **full** (backup in training). The combining script is the next piece to build (`flndr.transfer`, tracked in `docs/protocol.md`). Until then, the per deployment reports already give:
+The primary comparison (H1 to H3) needs the peer observed condition: the target from a **late** deployment, its peers from the **full** deployment of the same seed. `flndr.transfer` builds it from data already on disk, no new traffic:
 
-- H4 (personalization vs negative transfer): FedRep vs FedAvg vs local, per org, from any full deployment
-- The attack-case breakdown: group the test episodes by `attack_case` (distinct, overlapping, matched)
+```bash
+python -m flndr.transfer runs --seeds s1 --config configs/research.yaml | tee runs/transfer-s1.txt
+```
+
+- Rotates the target over org-a, org-b and org-c and writes `runs/transfer-<a|b|c>-<seed>/report/` (`results.csv`, `per_case.csv`).
+- Every target must print `local row matches`: local training never sees peers, so the target's local row must equal its row in `runs/late-<seed>`. If it does not, the script exits non zero; do not use that output.
+- Add `s2 s3` to `--seeds` once `late-s2` and `late-s3` are graded.
+
+## 8b. Pool and publish
+
+```bash
+python -m flndr.pool runs --out reports/generated
+```
+
+- Pools every graded deployment and transfer combination over seeds and writes the CSVs and LaTeX tables that `reports/milestone2.tex` includes. Rates are per **simulated** host-day (protocol section 5).
+- `lab/research/publish.sh` runs the same command, commits `reports/generated` and pushes it (`PUBLISH_BRANCH`, default `milestone2`). `PUBLISH=1 ./run-all.sh ...` calls it after each graded deployment. It needs push rights for the repo on the VM.
+
+## 8c. A deployment that was started more than once
+
+If a deployment folder holds records from more than one start, `flndr.research` refuses it (duplicate session ids). `lab/research/repair-manifest.py runs/<id>` keeps only records that start at or after each host's `run_start_ts` (the last start), checks every planned session is present once, and keeps the originals as `manifest.jsonl.pre-repair`. Dry run first, then `--apply`. This was used once, for `full-s2` (three starts on 2026-10-25); `run-all.sh` now moves a partial deployment aside before a restart.
 
 ## 9. Freeze before test
 

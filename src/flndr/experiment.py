@@ -163,6 +163,8 @@ def run(orgs: list[OrgInput], cfg: ExperimentConfig) -> pd.DataFrame:
                 "threshold": thr.threshold, "threshold_feasible": thr.feasible,
                 "val_episode_recall": thr.val_episode_recall, "val_episodes": thr.val_episodes,
                 **{k: v for k, v in g.items() if k != "per_episode"},
+                # Output only (no metric uses it): lets reports split recall by attack case
+                "test_episodes": sorted(test_eps["episode_id"]),
                 **{f"prep_{k}": v for k, v in st.reports.items() if k != "crossing_sessions"},
             })
     return pd.DataFrame(rows)

@@ -1,0 +1,5 @@
+# Keep Linux line endings so scripts run on the lab VM even when edited on Windows
+* text=auto eol=lf
+*.sh text eol=lf
+*.png binary
+*.pdf binary
