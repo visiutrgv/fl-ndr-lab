@@ -16,6 +16,7 @@ plus per org ledgers. Thresholds come from validation; test is graded once.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import sys
 from pathlib import Path
@@ -50,6 +51,19 @@ def load_config(path: Path) -> ExperimentConfig:
     )
 
 
+def with_model_seed(cfg: ExperimentConfig, model_seed: int | None) -> ExperimentConfig:
+    """Protocol model seeds vary only the classifier seed (initialization and batch
+    order). The detector seed, which also picks the sampled benign training rows, is
+    left as configured, so every model seed trains on the same rows."""
+    if model_seed is None:
+        return cfg
+    return dataclasses.replace(cfg, fed=dataclasses.replace(cfg.fed, seed=model_seed))
+
+
+def report_dirname(model_seed: int | None) -> str:
+    return "report" if model_seed is None else f"report-m{model_seed}"
+
+
 def load_org(run_dir: Path, org: str) -> OrgInput:
     org_dir = run_dir / org
     records, starts, duration = [], [], None
@@ -78,13 +92,16 @@ def main(argv=None) -> int:
     ap.add_argument("run_dir", type=Path)
     ap.add_argument("--config", type=Path, default=Path("configs/research.yaml"))
     ap.add_argument("--orgs", nargs="+", default=["org-a", "org-b", "org-c"])
+    ap.add_argument("--model-seed", type=int, default=None,
+                    help="classifier seed (fed.seed) for a model seed run; writes report-m<N>/ "
+                         "instead of report/. Detector and training rows are unchanged.")
     a = ap.parse_args(argv)
 
-    cfg = load_config(a.config)
+    cfg = with_model_seed(load_config(a.config), a.model_seed)
     orgs = [load_org(a.run_dir, o) for o in a.orgs]
     res = run(orgs, cfg)
 
-    out = a.run_dir / "report"
+    out = a.run_dir / report_dirname(a.model_seed)
     out.mkdir(exist_ok=True)
     res.to_csv(out / "results.csv", index=False)
 

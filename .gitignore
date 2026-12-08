@@ -10,3 +10,19 @@ __pycache__/
 *.egg-info/
 .venv/
 .pytest_cache/
+
+# Added for the final layout: graded CSVs live in results/, raw data stays on the VM
+*.pcap.gz
+*.key
+*.REMOVE-ME
+# LaTeX build output
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.out
+*.synctex.gz
+*.bbl
+*.blg
+# Demo scratch
+demo-output.txt

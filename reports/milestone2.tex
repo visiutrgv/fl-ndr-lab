@@ -1,0 +1,502 @@
+%% milestone2.tex
+%% IEEEtran journal draft, Milestone 2:
+%% "Benefits and Risks of Benign-Behavior Transfer in Federated Network Detection"
+%% Villarreal, Gonzales, Gonzalez, Tapia (UTRGV)
+%%
+%% Every results table is generated, never typed:
+%%
+%%     python -m flndr.pool runs --out reports/generated
+%%
+%% writes reports/generated/*.tex, which this file \input's. When a new deployment
+%% or transfer combination is graded, rerun that command (lab/research/publish.sh does
+%% it and pushes) and rebuild the PDF. Numbers quoted in the prose must be checked
+%% against the regenerated tables before each submission.
+%%
+%% Build:  cd reports && latexmk -pdf milestone2.tex
+
+\documentclass[journal]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{url}
+
+\hyphenation{net-works}
+
+\input{generated/macros}
+
+\begin{document}
+
+\title{Benefits and Risks of Benign-Behavior Transfer\\ in Federated Network Detection}
+
+\author{Damian~Villarreal,
+        Andres~Gonzales,
+        Ruby~Gonzalez,
+        and~Luis~Tapia% <-this % stops a space
+\thanks{The authors are with the Department of Computer Science,
+University of Texas Rio Grande Valley, Edinburg, TX, USA.}%
+\thanks{Milestone 2 report. Results generated \ResultsGenerated.}}
+
+\markboth{UTRGV Computer Science, Federated Learning Research, 2026}%
+{Villarreal \MakeLowercase{\textit{et al.}}: Benign-Behavior Transfer in Federated Network Detection}
+
+\maketitle
+
+\begin{abstract}
+Federated learning may reduce network detection and response (NDR) false alerts
+by sharing knowledge of benign behavior across organizations, but the same
+sharing may conceal attacks that resemble another organization's legitimate
+traffic. We built a testbed that generates real network traffic for three
+simulated organizations, emulates data exfiltration at three levels of similarity
+to legitimate transfers, and grades detection against independently verified
+labels. We compare a local-only classifier, federated averaging (FedAvg), and
+personalized federation with a shared encoder and local heads (FedRep). When
+every organization already knows the shared backup service, federation changes
+false alerts very little across three deployment seeds. In the primary test, a
+target organization meets a backup service that only its peers have seen. Peer
+knowledge cut one organization's false alerts from 22 to 1, but it also missed 8
+attack episodes that local-only training caught while catching 1 that it missed
+(exact McNemar $p = 0.04$), a recall loss of 0.23 against a preregistered
+tolerance of 0.05. The other two targets gained no false alert benefit, and
+personalization did not limit the loss. The transfer results come from one
+deployment seed and are preliminary; two further seeds are pending.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Network detection and response, federated learning, negative transfer, false
+alerts, data exfiltration, reproducible evaluation.
+\end{IEEEkeywords}
+
+\IEEEpeerreviewmaketitle
+
+\section{Introduction and Related Work}
+
+\IEEEPARstart{N}{ew} legitimate activity can trigger network alerts and repeated
+investigations in security operations centers. A cloud backup, for example, may
+generate unusual outbound transfers, while an attacker may use the same services
+to exfiltrate data. Knowledge of benign behavior observed at peer organizations
+could reduce this noise, but it could also broaden what a detector accepts as
+benign and so hide similar attacks. We isolate how peer knowledge of legitimate
+deployments affects both false alerts and the detection of similar attacks.
+
+Federated normal-behavior modeling for intrusion detection on distributed
+clients is established in DIoT~\cite{diot}. Shared representations with local
+prediction heads were introduced as FedRep~\cite{fedrep} and provide the
+personalization mechanism we evaluate. Prototype-based knowledge sharing under
+non-IID conditions is studied in PROTEAN~\cite{protean}, and community-based
+intrusion detection with resilience to poisoning is studied in
+SimGuard~\cite{simguard}. Our contribution is not a new model but an isolation of
+when transferring benign behavior helps and when it harms, measured on a testbed
+with verified labels.
+
+Our evaluation methodology follows the guidance of Arp
+\emph{et al.}~\cite{arp}, who identify ten common pitfalls in security machine
+learning, several of which arise from how data is collected, labeled, and split.
+Engelen \emph{et al.}~\cite{engelen} show, in a reconstruction of CIC-IDS2017,
+that labels derived from IP and time windows alone misclassified failed
+connection attempts as attacks, and that aggregate scores hid large per-class
+errors. These findings motivate our separation of intended from verified labels
+and our per-class, per-organization reporting.
+
+Milestone 1 described the testbed and validated it with a single-organization
+pilot. This report presents the first three-organization results.
+
+\section{Threat Model and Research Question}
+
+We assume a host inside an organization is already compromised and emulate the
+outbound transfer phase of an attack using synthetic files designated as
+sensitive. We do not model the full intrusion chain, since the research question
+concerns whether the resulting network activity is distinguishable from
+legitimate transfers. Each organization retains its own data; only model
+parameters are exchanged. Keeping data local is not claimed as a formal privacy
+guarantee.
+
+\textbf{Research question.} Under what conditions does transferring benign
+network behavior across organizations reduce false alerts without degrading
+attack detection? The protocol, locked before any test data was graded, states
+the hypotheses this report tests:
+\begin{itemize}
+\item \textbf{H1:} FedRep lowers a target's false alerts on a benign service that
+its peers know and it does not.
+\item \textbf{H2:} H1 holds without losing more than 0.05 episode recall against the
+local-only baseline.
+\item \textbf{H3:} The recall cost grows as exfiltration resembles the benign service.
+\item \textbf{H4:} Personalization (FedRep) limits negative transfer compared with
+global averaging (FedAvg).
+\end{itemize}
+Two further hypotheses in the protocol, on whether the benefit comes from the
+relevant behavior rather than more data (H5) and on federation versus a small
+local label budget (H6), need runs that are not yet complete and are not
+addressed here.
+
+\section{System and Method}
+
+\subsection{Testbed}
+Each organization is a set of hosts on an isolated network that generate real
+packets to controlled services. A capture point records traffic per
+organization; organizations do not route to each other. The design has three
+planes: a traffic lab that runs legitimate workloads and controlled exfiltration,
+a learning system that extracts features and trains local and federated
+classifiers, and an experiment controller that records what actually happened and
+grades predictions against that record. The controller never supplies test labels
+to training.
+
+Legitimate workloads include scheduled bulk backups, incremental file
+synchronization, file downloads, and routine HTTPS requests. Exfiltration reuses
+the same transfer software and service as the legitimate workloads, so the model
+cannot separate the two by tool fingerprint alone. We emulate remote storage with
+a self-hosted WebDAV server over TLS; we describe it as emulated remote storage
+and do not claim it reproduces commercial cloud infrastructure.
+
+\subsection{Candidate generation and classifier}\label{sec:classifier}
+A per-organization anomaly detector (isolation forest) is fitted on an initial
+benign warm-up period and then frozen. It flags candidate windows that the
+classifier scores. Attacks the detector never flags cannot be recovered
+downstream, so we report candidate recall as an upper bound on end-to-end recall.
+The classifier is a small multilayer perceptron with a shared encoder and a
+binary prediction head. We compare three classifier conditions:
+\begin{itemize}
+\item a local-only classifier trained on one organization's data;
+\item global federation (FedAvg), averaging the whole model;
+\item personalized federation (FedRep), averaging only the encoder while each
+organization retains its own prediction head.
+\end{itemize}
+All three are trained on the same rows with the same training budget. Each
+organization selects its own alert threshold on local validation data as the
+highest threshold that meets a common episode recall target of 0.90, which
+minimizes false alerts at that recall; thresholds are frozen before the test
+period. When no threshold can reach the target because too few validation
+episodes ever become candidates, the threshold falls back to the lowest finite
+candidate score and the result is marked infeasible.
+
+\subsection{Labels and verification}
+The scenario controller assigns an intended label before execution. The observed
+label is established independently from three sources: client execution status,
+server-side receipt of the transferred files verified by cryptographic hash, and
+packet captures with the corresponding connection records. No detector output is
+used as a label. Sessions are classified as verified, attempted (a malicious
+session that failed on the client but put traffic on the wire), failed, or
+uncertain. Attempted and uncertain sessions are excluded from training and
+grading and reported separately, following the CIC-IDS2017 lesson. Window labels
+are assigned only from verified evidence; traffic that cannot be attributed to a
+session is never assumed benign.
+
+\subsection{Features and causal timing}
+Features are summarized over five-minute host windows: outbound and inbound bytes,
+transfer ratios, connection counts and durations, destination counts, failed
+connection fraction, and recurrence or destination novelty relative to the host's
+own past. Raw addresses, ports, identifiers, scenario names, and labels are
+excluded from model inputs. Each connection is counted in the window in which its
+record became available, not when it started, so detection latency reflects what
+a deployed system would observe. Scaling statistics are fitted on training data
+only.
+
+\subsection{Splits}
+All organizations share one set of chronological phases: warm-up, training,
+validation, adaptation, and test. Sessions that cross a phase boundary are removed
+from both sides, and an automated check fails the experiment if any session or
+attack episode appears in more than one phase. Hyperparameters and thresholds are
+chosen on validation; the test period is opened once.
+
+\section{Experimental Design}
+
+\subsection{Organizations and conditions}
+We simulate three organizations, each with three hosts, with different workload
+profiles. Organization A runs bulk backups and daytime web activity, organization
+B runs frequent small file synchronizations, and organization C runs downloads and
+heavy web activity with a lighter backup. Each organization runs exfiltration at
+three levels of similarity to its legitimate transfers: \emph{distinct} in rate,
+timing, or destination; \emph{overlapping} in service and partly in size and
+schedule; and \emph{matched} in volume and timing.
+
+Every deployment runs all three organizations at once and comes in two variants.
+In the \emph{full} variant the backup service runs throughout, so every
+organization has seen it in training (the protocol's ``locally familiar''
+condition). In the \emph{late} variant the backup service appears only in the
+test period for every organization, so no member of the federation has seen it
+(``unseen in the federation''). A media synchronization workload appears only in
+test in both variants, so it is always unseen.
+
+The primary transfer test (H1 to H3) needs the ``peer observed'' condition: the
+service is absent from the target's training and validation and present in its
+peers' training. Organizations never exchange traffic, so this condition is
+assembled at analysis time without new captures: the target organization's data
+comes from a late deployment and its two peers' data from the full deployment of
+the same seed, and the three are federated as usual. Each organization is
+measured from its own run start, so the phases align. We rotate the target across
+all three organizations. Because local-only training never sees peer data, the
+target's local-only result in this combination must equal its local-only result in
+the late deployment, which we check for every combination.
+
+\subsection{Scale and time}
+Time is compressed so that one simulated day lasts two real hours. A deployment
+covers eight simulated days: one of warm-up, three of training, one of
+validation, one of adaptation, and two of test. Following the protocol, all
+false alert rates are reported per \emph{simulated} host-day. Each organization's
+test period covers about 5.9 simulated host-days, so a single false alert changes
+an organization's rate by about 0.17 per simulated host-day.
+
+The design calls for two variants across three independent deployment seeds, six
+deployments in total, each taking about 16 hours of real traffic. Attack episodes
+are pooled across seeds, with a target of at least thirty verified test episodes
+per organization per attack case.
+
+\subsection{Measures and statistics}
+Table~\ref{tab:metrics} lists the measures. Uncertainty comes from attack
+episodes, never from windows, which are not independent. Episode recall is
+reported with an exact Clopper-Pearson 95\% interval over pooled episodes, and
+false alert rates with an exact Poisson 95\% interval over pooled counts. Every
+method grades the same test episodes in a given deployment, so the change of a
+federated method against local-only is counted directly as episodes gained and
+lost, and tested with an exact two-sided McNemar test.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.3}
+\caption{Evaluation Measures}
+\label{tab:metrics}
+\centering
+\begin{tabular}{|p{2.5cm}|p{5.0cm}|}
+\hline
+\textbf{Measure} & \textbf{Definition} \\
+\hline
+False alerts per simulated host-day & Benign test windows flagged, divided by
+monitored host time in simulated days (1 simulated day = 2 real hours) \\
+\hline
+End-to-end recall & Verified attack episodes with a qualifying alert, including
+candidate-stage misses \\
+\hline
+Candidate recall & Attack episodes reaching the classifier at all \\
+\hline
+Gained / lost & Episodes detected by the federated method and missed by local-only,
+and the reverse, on the same test episodes \\
+\hline
+Negative transfer & Per-organization change versus the paired local-only baseline \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Results}
+
+\subsection{Completed deployments and data integrity}\label{sec:integrity}
+Four of the six planned deployments are graded (Table~\ref{tab:status}): all three
+seeds of the full variant and the first seed of the late variant. The remaining
+two late deployments did not start. Each deployment kept its packet captures,
+about 56 to 71~GB per deployment, and after four deployments the lab host had
+less free disk than the runner's safety margin, so the runner stopped before the
+fifth as designed. The peer-observed combinations are therefore available for
+seed 1 only.
+
+The full deployment of seed 2 was started three times into the same folder, at
+19:01, 19:15 and 20:17 UTC on October 25. The two interrupted attempts left 578
+manifest records whose session identifiers repeat records of the final attempt,
+and the analysis refused the deployment rather than grade it. Only the 20:17
+attempt ran the full schedule. The packet capture restarts with each attempt, so
+it holds only that attempt's traffic, and the analysis already measures every
+phase from that attempt's recorded start. We kept only the records that start at
+or after it. After filtering, every host held exactly one record for each planned
+session and no duplicates, and the original manifests are kept for audit. The
+test period of this deployment was opened for the first time after the repair,
+so no result was seen before the change. The runner now moves a partial
+deployment aside before a restart and no longer counts a failed report as done.
+
+The single-organization pilot validation reported in Milestone 1 is unchanged.
+
+\subsection{Backup known to every organization (full)}
+Table~\ref{tab:pooled} pools the three full seeds. Organizations A and C reach
+episode recall of 0.95 to 0.96 and 0.86 to 0.91 at about 6 false alerts per
+simulated host-day under every method. Federation changes their pooled false
+alerts by at most 3 alerts out of more than 100 (A: 112 local, 109 FedAvg, 110
+FedRep; C: 105, 102, 103). Table~\ref{tab:paired} shows that it costs C some
+recall: FedAvg detects 1 episode that local-only missed and misses 5 that it
+caught ($p = 0.22$), and FedRep misses 4 ($p = 0.125$). Neither is significant at
+this sample size.
+
+Organization B behaves differently. No threshold reached the 0.90 recall target
+on validation in any seed, because the frozen candidate detector passes only 36\%
+of B's attack episodes to the classifier. B's local-only classifier detects 12 of
+84 episodes. FedAvg detects 6 more and loses none ($p = 0.03$); FedRep detects
+1 more.
+
+\subsection{Backup unseen by the federation (late)}
+In the one graded late deployment, federation leaves A and C unchanged. For B it
+raises false alerts from 22 under local-only training to 38 under FedAvg and 37
+under FedRep, while detecting one more episode. When no member of the federation
+had seen the new service, sharing increased B's false alerts.
+
+\subsection{Peer-observed transfer (H1, H2)}
+The rows marked ``Peer obs.'' in Tables~\ref{tab:pooled} and~\ref{tab:paired} are
+the primary test. In every combination, the target's local-only result matched its
+result in the late deployment exactly, as the design requires.
+
+\textbf{Target A.} False alerts fall from 44 to 43 and all 30 episodes remain
+detected. There is no meaningful effect.
+
+\textbf{Target C.} False alerts are unchanged at 33. Recall falls from 27 of 27
+to 25 (FedAvg) and 24 (FedRep). The point estimates of the loss, 0.07 and 0.11,
+exceed the 0.05 tolerance, but they rest on 2 and 3 episodes and are not
+significant ($p = 0.50$ and $0.25$).
+
+\textbf{Target B.} This is the only target where peer knowledge lowered false
+alerts: from 22 to 4 under FedAvg and to 1 under FedRep (3.7 to 0.7 and 0.2 per
+simulated host-day). It is also where the cost was largest. Both federated
+methods detect 1 episode that local-only missed and miss 8 that it caught
+($p = 0.04$), so recall falls from 18 of 31 to 11 of 31, a loss of 0.23.
+
+Read against the hypotheses, H1 holds for one target of three, and at that
+target H2 fails by a wide margin. The one false alert benefit came with the
+largest loss of detection, which is the risk this study set out to measure. B's
+threshold is the fallback described in Section~\ref{sec:classifier}, not a threshold
+at the common recall target, so B's result describes the operating point the
+protocol produces when the target cannot be met.
+
+\subsection{Attack similarity (H3)}
+Table~\ref{tab:cases} splits the peer-observed results by attack case. For C, the
+losses sit where H3 predicts: both methods miss 2 of the 8 \emph{matched}
+episodes and FedRep misses 1 \emph{overlapping} episode, while all
+\emph{distinct} episodes are still detected. For B, the losses are spread across
+all three cases (distinct 10 to 7, overlapping 6 to 3, matched 2 to 1), so B's
+loss is not specific to attacks that resemble the backup service. With 5 to 14
+episodes per cell, every interval is wide, and H3 is not established.
+
+\subsection{Personalization (H4)}
+FedRep and FedAvg give identical or nearly identical results in almost every
+cell. In the peer-observed test they lose the same 8 episodes at B, and FedRep
+loses one more episode than FedAvg at C. In the full variant FedAvg, not FedRep,
+recovers 6 of B's episodes. These runs give no evidence that personalization
+limits negative transfer.
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.2}
+\caption{Deployment Status at Generation Time}
+\label{tab:status}
+\centering
+\input{generated/tab-status}
+\end{table}
+
+\begin{table*}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Per-Organization Results by Condition and Method, Pooled Over Graded Seeds.
+Full: backup in every organization's training. Late: backup unseen by the
+federation. Peer obs.: target from a late deployment, peers from the full deployment
+of the same seed (target rows only). Rates are per simulated host-day.
+$^\dagger$Recall target not reachable on validation in at least one seed, so the threshold is the fallback of Section~\ref{sec:classifier}.}
+\label{tab:pooled}
+\centering
+\footnotesize
+\input{generated/tab-pooled}
+\end{table*}
+
+\begin{table*}[!t]
+\renewcommand{\arraystretch}{1.15}
+\caption{Change of Each Federated Method Against Local-Only on the Same Test Episodes.
+Gained: detected by the federated method and missed by local-only; lost: the
+reverse. $p$: exact two-sided McNemar test. $\Delta$ FA by seed lists the change in false alert count for each graded seed in order.}
+\label{tab:paired}
+\centering
+\footnotesize
+\input{generated/tab-paired}
+\end{table*}
+
+\begin{table}[!t]
+\renewcommand{\arraystretch}{1.2}
+\caption{Peer-Observed Condition: Target Episodes Detected per Attack Case
+(detected/episodes, recall)}
+\label{tab:cases}
+\centering
+\footnotesize
+\input{generated/tab-cases}
+\end{table}
+
+\section{Discussion and Limitations}
+
+\textbf{Benefit and harm arrived together.} The single case in which peers'
+knowledge of the backup service reduced a target's false alerts is the case in
+which the target lost the most attacks, and the lost episodes were not limited to
+those that resemble backup. A plausible reading is that the shared model widened
+what B's classifier accepts as benign in general rather than for the backup
+service alone. Testing that reading needs the per-window scores, which the next
+milestone will export.
+
+\textbf{Organization B is limited by the candidate stage.} B's candidate recall
+is 0.36 in the full variant and 0.65 in the late variant, so most of B's attacks
+never reach the classifier and no method can detect them. Every B threshold is
+the fallback rather than a threshold at the common recall target. The detector
+cutoff is locked by the protocol, so this is reported as a finding, not tuned
+away. A study of the transfer effect at the recall target needs an organization
+whose attacks reach the classifier.
+
+\textbf{FedRep and FedAvg barely differ.} The classifier's prediction head is a
+single unit on a 32-dimensional encoding, and each organization then sets its own
+threshold. Together these leave the personalized and global models with very
+similar operating points. Whether a larger head changes this is open; the
+protocol fixes the architecture for this study.
+
+\textbf{Time compression.} One simulated day lasts two real hours, and rates are
+reported per simulated host-day as the protocol requires. Absolute false alert
+rates are therefore not comparable to a production network; the comparisons
+between methods on the same traffic are the result.
+
+\textbf{Limitations.} The late variant and the peer-observed combinations have one
+deployment seed, and the per-case cells hold 5 to 14 episodes against a target of
+30 per case over three seeds, so all transfer findings are preliminary. One
+deployment was graded after removing the records of two interrupted starts, as
+described in Section~\ref{sec:integrity}. The testbed uses a single storage service and a single
+transfer tool, so claims do not yet generalize beyond that tooling. Federation is
+simulated on one host, which is an experimental convenience, not a demonstration
+of data isolation against a host administrator. Co-locating hosts in one lab does
+not reproduce the diversity of a real fleet. Keeping data local is not a formal
+privacy guarantee; differential privacy and secure aggregation are left as
+extensions.
+
+\section{Conclusion and Future Work}
+
+Across three deployment seeds in which every organization knows the shared
+service, federation changes false alerts very little and costs some detection at
+one organization. In the primary peer-observed test, peer knowledge produced the
+false alert reduction that motivates federated NDR at one target of three, and
+at that target it also produced the largest loss of attack detection, well beyond
+the preregistered tolerance. Personalization did not limit the loss. These
+findings come from one seed of the transfer test and are preliminary.
+
+Next steps, in order: complete the two remaining late deployments, which needs
+more disk on the lab host; run the peer-observed combinations for seeds 2 and 3
+and pool them; export per-window scores to examine what the shared model learned
+for organization B; and run the remaining protocol arms for H5 (relevant behavior
+versus more data) and H6 (federation versus a small local label budget). The
+shadow-mode replay and federated alert grouping remain follow-up work.
+
+\section*{Acknowledgment}
+The authors thank Dr. Sergei Chuprov for advising this work.
+
+\begin{thebibliography}{1}
+
+\bibitem{diot}
+T.~D.~Nguyen \emph{et al.}, ``D\"IoT: A federated self-learning anomaly detection
+system for IoT,'' in \emph{Proc. IEEE ICDCS}, 2019, pp. 756--767.
+
+\bibitem{fedrep}
+L.~Collins \emph{et al.}, ``Exploiting shared representations for personalized
+federated learning,'' in \emph{Proc. ICML}, vol. 139, 2021, pp. 2089--2099.
+
+\bibitem{protean}
+S.~Chennoufi \emph{et al.}, ``PROTEAN: Federated intrusion detection in non-IID
+environments through prototype-based knowledge sharing,'' in \emph{Proc. ESORICS},
+2025, arXiv:2507.00524.
+
+\bibitem{simguard}
+P.~Eichhammer and H.~P.~Reiser, ``SimGuard: Towards resilience of community-based
+intrusion detection,'' in \emph{Proc. ACM SAC}, 2026, pp. 385--394.
+
+\bibitem{arp}
+D.~Arp \emph{et al.}, ``Dos and don'ts of machine learning in computer security,''
+in \emph{Proc. USENIX Security}, 2022, pp. 3971--3988.
+
+\bibitem{engelen}
+G.~Engelen, V.~Rimmer, and W.~Joosen, ``Troubleshooting an intrusion detection
+dataset: the CICIDS2017 case study,'' in \emph{Proc. IEEE Security and Privacy
+Workshops (WTMC)}, 2021, pp. 7--12.
+
+\end{thebibliography}
+
+\end{document}
