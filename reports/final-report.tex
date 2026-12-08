@@ -499,8 +499,8 @@ initialization, which is consistent with its fallback threshold
 sensitive in two of three seeds: seed 0 lost 12 episodes and gained 1 ($p = 0.003$)
 with 35 fewer false alerts, and seed 1 lost 15 and gained 4 ($p = 0.019$) with 83
 fewer, while in seed 2 FedRep left false alerts unchanged (+2) and gained 7 and lost
-3 ($p = 0.34$). In seed 1 FedRep raised no alert at all at B in two of the three
-deployments. Under FedAvg the pattern did not hold: seed 0 lost 12 and gained 3
+3 ($p = 0.34$). In seed 1 FedRep raised no false alert at B in two of the three
+deployments, while still detecting 11 and 7 episodes there. Under FedAvg the pattern did not hold: seed 0 lost 12 and gained 3
 ($p = 0.035$), but seed 1 gained 7 and lost 1 ($p = 0.070$) with 23 fewer false
 alerts, and seed 2 gained 10 and lost 2 ($p = 0.039$) with false alerts unchanged.
 FedAvg in seed 1 is the only case in this study that materially reduced a target's false alerts
@@ -730,7 +730,7 @@ seed 1 reduced alerts without a loss. Read on its own, B's drop from 40 to 5 fal
 alerts would look like the benefit this study hoped to find. Read with its
 detection, it is a detector that became quieter because it became less sensitive,
 and in three combinations of deployment and classifier seed a shared model raised
-no alert at all at B. A and C, whose
+no false alert at B, in one of them no alert at all. A and C, whose
 detectors already caught nearly every attack, were never materially quieter, and A detected
 slightly more under two classifier seeds.
 
